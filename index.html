@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>색감 사진관</title>
-<meta name="claude:search" content="A phone-friendly photo colour tool: pick photos, choose one of twenty-one looks in four groups (situations, anime-style, film and camera, seasons) or let it pick one for each photo, apply a look to all, adjust strength, sky, brightness, warmth, a drawn look with flat areas and outlines, glow and grain, compare with the original, and save at full size with the date and place kept. Photos stay in the browser. Dark neutral darkroom look with cream text and teal accents. Also called a photo filter, preset or LUT app.">
+<meta name="claude:search" content="A phone-friendly photo colour tool: pick photos, choose one of twenty-one looks in four groups (situations, anime-style, film and camera, seasons) or let it pick one for each photo, apply a look to all, adjust strength, sky, brightness, warmth, a drawn look with flat areas and outlines, painted day, dusk or night skies with heaped clouds, glow and grain, compare with the original, and save at full size with the date and place kept. Photos stay in the browser. Dark neutral darkroom look with cream text and teal accents. Also called a photo filter, preset or LUT app.">
 <meta name="theme-color" content="#262827">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="색감 사진관">
@@ -44,6 +44,8 @@ h1{font-size:20px;line-height:1.1;font-weight:600;margin:0}
 .film button[data-saved]::after{content:"";position:absolute;right:3px;bottom:3px;width:14px;height:14px;border-radius:50%;background:var(--teal) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M3.5 7.2l2.3 2.3 4.6-4.8" fill="none" stroke="%2314302f" stroke-width="2"/></svg>')}
 .quick{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;padding:12px 16px 0}
 .quick button{padding:0 8px;font-size:15px;background:var(--panel);color:var(--teal)}
+.when{display:grid;grid-template-columns:5.5em repeat(4,minmax(0,1fr));align-items:center;gap:6px;padding:2px 16px 6px}
+.when button{padding:0;background:var(--panel);color:var(--mute);font-size:15px}.when button[aria-pressed=true]{background:var(--ink);color:#222}
 </style>
 <div class="app">
 <div class="left">
@@ -78,6 +80,7 @@ input[type=range]{width:100%;height:44px;margin:0;background:none;accent-color:v
 <div class="tabs" id="tabs" role="group" aria-label="색감 종류"></div>
 <div class="looks" id="looks" role="group" aria-label="색감"></div>
 <div id="sliders"></div>
+<div class="when" id="when" role="group" aria-label="하늘" hidden></div>
 <div class="act"><button id="reset">초기화</button><button id="save">이 사진 저장</button><button id="saveall" hidden>모두 저장</button></div>
 <div id="run" hidden><div class="run"><span id="prog"></span><button id="stop">멈추기</button></div><div class="bar"><i id="fill"></i></div></div>
 <div class="how" id="packed" hidden><button id="send"></button><p>공유 화면이 뜨면 ‘이미지 저장’을 누르세요. 사진 앱에 새 사진으로 들어가요.</p></div>
@@ -89,28 +92,30 @@ input[type=range]{width:100%;height:44px;margin:0;background:none;accent-color:v
 </div>
 <script src="engine.js"></script>
 <script src="art.js"></script>
+<script src="sky.js"></script>
 <script src="pick.js"></script>
 <script src="save.js"></script>
 <script>
 {
-const $=i=>document.getElementById(i),BASE={look:0,amount:100,sky:0,light:0,warm:0,art:0,glow:0,grain:0},GROUPS=['상황별','애니','필름·카메라','계절'];
-const SL=[['amount','세기',0,100,1],['sky','하늘 청록',-50,50,1],['light','밝기',-1,1,.05],['warm','따뜻함',-30,30,1],['art','그림체',0,100,1],['glow','빛 번짐',0,100,1],['grain','필름 입자',0,100,1]];
+const $=i=>document.getElementById(i),BASE={look:0,amount:100,sky:0,light:0,warm:0,art:0,cloud:0,glow:0,grain:0,time:0},GROUPS=['상황별','애니','필름·카메라','계절'];
+const SL=[['amount','세기',0,100,1],['sky','하늘 청록',-50,50,1],['light','밝기',-1,1,.05],['warm','따뜻함',-30,30,1],['art','그림체',0,100,1],['cloud','구름',0,100,1],['glow','빛 번짐',0,100,1],['grain','필름 입자',0,100,1]];
 let group=0,made={};
-const extras=i=>({art:LOOKS[i].art??(LOOKS[i].g===1?100:0),glow:LOOKS[i].glow||0,grain:LOOKS[i].grain||0}); // anime looks are drawn
+const extras=i=>({art:LOOKS[i].art??(LOOKS[i].g===1?100:0),cloud:LOOKS[i].cloud??(LOOKS[i].g===1?100:0),glow:LOOKS[i].glow||0,grain:LOOKS[i].grain||0}); // anime looks are drawn and get a painted sky
 let photos=[],cur=-1,showOrig=false,src=null,small=null,busy=false,queued=false,last=null;
 try{last=JSON.parse(localStorage.getItem('teal-film')||'null')}catch(e){}
 const valid=s=>s&&Number.isInteger(s.look)&&LOOKS[s.look]&&SL.every(([k,,a,b])=>typeof s[k]==='number'&&s[k]>=a&&s[k]<=b);
-const full=s=>s&&typeof s==='object'?{...BASE,...(LOOKS[s.look]&&{art:extras(s.look).art}),...s}:null; // settings saved before a slider existed still load
+const full=s=>s&&typeof s==='object'?{...BASE,...(LOOKS[s.look]&&{art:extras(s.look).art,cloud:extras(s.look).cloud}),...s}:null; // settings saved before a slider existed still load
 last=full(last);let start=valid(last)?last:BASE;
 const S=()=>photos[cur]?.set||start,view=$('view'),vx=view.getContext('2d',{willReadFrequently:true});
 const say=t=>{$('msg').textContent=t},tip=t=>{$('tip').textContent=t;$('tip').hidden=!t},saved=p=>p.saved===JSON.stringify(p.set); // saved with exactly these settings
-let packed=null,before=null,drawn=null; // files waiting for the share sheet, settings to go back to, the open photo as a drawing
+let packed=null,before=null,redone=null; // files waiting for the share sheet, settings to go back to, the open photo as a drawing and with a painted sky
 const fold=()=>{packed=before=null;$('out').hidden=$('how').hidden=$('packed').hidden=$('undo').hidden=true};
 
 $('looks').innerHTML=LOOKS.map((l,i)=>`<button data-i="${i}" id="look${i}"><canvas width="96" height="96"></canvas>${l.name}</button>`).join('');
 $('tabs').innerHTML=GROUPS.map((n,i)=>`<button id="tab${i}" data-g="${i}">${n}</button>`).join('');
 $('sliders').innerHTML=SL.map(([k,n,a,b,s])=>`<label class="sl"><span>${n}</span><input type="range" id="s-${k}" data-k="${k}" min="${a}" max="${b}" step="${s}"><output id="o-${k}"></output></label>`).join('');
 
+$('when').innerHTML='<span>하늘</span>'+['자동','낮','노을','밤'].map((n,i)=>`<button id="when${i}" data-t="${i}">${n}</button>`).join('');
 const load=url=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>ok(i);i.onerror=()=>no(new Error('decode'));i.src=url});
 function fit(img,max){const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0,c.width,c.height);return c}
 const pixels=c=>c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height);
@@ -118,14 +123,23 @@ const pixels=c=>c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.
 function tab(g){group=g;[...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===g)));[...$('looks').children].forEach((b,i)=>{b.hidden=LOOKS[i].g!==g});const row=$('looks'),on=row.children[S().look];row.scrollLeft=LOOKS[S().look].g===g?Math.max(0,on.offsetLeft-row.offsetLeft-row.clientWidth+on.offsetWidth+16):0;chips()}
 function sync(){const s=S();[...$('looks').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===s.look)));
   for(const[k]of SL){$('s-'+k).value=s[k];const v=s[k];$('o-'+k).textContent=k==='amount'?v+'%':(v>0?'+':'')+(k==='light'?v.toFixed(2).replace(/\.?0+$/,''):v)}
+  $('when').hidden=!s.cloud;$('when').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===(s.time|0))));
   [...$('film').children].forEach((b,i)=>{b.setAttribute('aria-current',String(i===cur));b.toggleAttribute('data-saved',saved(photos[i]))})}
-function draw(){if(!src)return;const d=new ImageData(new Uint8ClampedArray(src.data),src.width,src.height);if(!showOrig){const k=S().art/100;if(k)for(let i=0,a=d.data;i<a.length;i++)a[i]+=(drawn[i]-a[i])*k;paint(d.data,bake(S().look,S()))}vx.putImageData(d,0,0);if(!showOrig){bloom(vx,src.width,src.height,S().glow);grain(vx,src.width,src.height,S().grain)}}
-// The drawing takes a second or two, so it is made once per photo and only when a look needs it.
-function redraw(){if(queued||!src)return;queued=true;const go=()=>{queued=false;draw()};if(!S().art||drawn||showOrig)return requestAnimationFrame(go);
-  tip('그림체로 바꾸는 중이에요.');setTimeout(()=>{const d=new Uint8ClampedArray(src.data);applyDrawing(d,src.width,src.height,0,src.height,drawing(src),100);drawn=d;tip('');go()},50)}
+function draw(){if(!src)return;const d=new ImageData(new Uint8ClampedArray(src.data),src.width,src.height);if(!showOrig){const k=S().art/100,m=S().cloud/100,{art,sky}=redone||{},a=d.data;if(k&&art)for(let i=0;i<a.length;i++)a[i]+=(art[i]-a[i])*k;
+    if(m&&sky)for(let i=0;i<a.length;i++){const t=sky[0][i]+(sky[1][i]-sky[0][i])*k;a[i]+=(t-a[i])*m}paint(d.data,bake(S().look,S()))}vx.putImageData(d,0,0);if(!showOrig){bloom(vx,src.width,src.height,S().glow);grain(vx,src.width,src.height,S().grain)}}
+// The drawing and the sky take a second or two each, so they are made once per photo and only when a look needs them.
+function redraw(){if(queued||!src)return;queued=true;redone??={};const{art,cloud,look,time}=S(),r=redone,style=drawStyle(look);
+  const key=()=>{const kind=skyKind(look,r.model,time);return r.model||kind==='night'?kind+' '+style:''}; // the painted sky this look needs; empty when there is none to paint
+  const artOld=(art||cloud)&&r.style!==style,skyOld=cloud&&(!('model'in r)||r.key!==key());
+  if(showOrig||!artOld&&!skyOld)return requestAnimationFrame(()=>{queued=false;draw()});
+  tip(skyOld?'하늘과 구름을 그리는 중이에요.':'그림체로 바꾸는 중이에요.');setTimeout(()=>{queued=false;if(redone!==r)return redraw();const{width:w,height:h,data:o}=src;
+    if(!('model'in r))r.model=skyModel(src,photos[cur].facts);
+    if(r.style!==style){r.style=style;r.key=null;r.art=new Uint8ClampedArray(o);applyDrawing(r.art,w,h,0,h,drawing(src,r.model,style),100)}
+    if(cloud&&r.key!==key()){r.key=key();r.sky=r.key?[new Uint8ClampedArray(o),new Uint8ClampedArray(r.art)]:null;if(r.sky)for(const d of r.sky)applySky(d,o,w,h,0,h,r.model,100,r.key.split(' ')[0],style==='paint')}
+    tip('');if(cloud&&!r.model)say('이 사진에서는 하늘을 찾지 못해 구름은 그리지 않았어요.');redraw()},50)} // once more: the settings may have changed meanwhile
 function chips(){if(!small)return;[...$('looks').children].forEach((b,i)=>{if(LOOKS[i].g!==group||made[i])return;made[i]=1;const d=new ImageData(new Uint8ClampedArray(small.data),96,96);paint(d.data,bake(i,BASE));b.firstChild.getContext('2d').putImageData(d,0,0)})}
 async function open(i){cur=i;$('out').hidden=true;const p=photos[i],img=await load(p.url);if(cur!==i)return;
-  const c=fit(img,1200);src=pixels(c);drawn=null;view.width=c.width;view.height=c.height;
+  const c=fit(img,1200);src=pixels(c);redone=null;view.width=c.width;view.height=c.height;
   const q=document.createElement('canvas');q.width=q.height=96;const m=Math.min(c.width,c.height);q.getContext('2d',{willReadFrequently:true}).drawImage(c,(c.width-m)/2,(c.height-m)/2,m,m,0,0,96,96);small=pixels(q);made={};tab(LOOKS[S().look].g);
   sync();vx.putImageData(src,0,0);redraw();chips()}
 function change(o){const s={...S(),...o};if(photos[cur])photos[cur].set=s;start=s;try{localStorage.setItem('teal-film',JSON.stringify(s))}catch(e){}fold();say('');sync();redraw()}
@@ -133,6 +147,7 @@ function change(o){const s={...S(),...o};if(photos[cur])photos[cur].set=s;start=
 $('looks').addEventListener('click',e=>{const b=e.target.closest('button');if(b)change({look:+b.dataset.i,...extras(+b.dataset.i)})});
 $('sliders').addEventListener('input',e=>change({[e.target.dataset.k]:+e.target.value}));
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)tab(+b.dataset.g)});
+$('when').addEventListener('click',e=>{const b=e.target.closest('button');if(b)change({time:+b.dataset.t})});
 $('reset').addEventListener('click',()=>change({...BASE,look:S().look,...extras(S().look)}));
 const orig=v=>{showOrig=v;$('cmp').setAttribute('aria-pressed',String(v));$('cmp').textContent=v?'보정 보기':'원본 보기';redraw()};
 $('cmp').addEventListener('click',()=>orig(!showOrig));
@@ -184,10 +199,10 @@ function link(blob,name){const a=document.createElement('a'),u=URL.createObjectU
 const NAMES=['day','sunset','snow','night','food','anime-sky','anime-dusk','anime-soft','fuji-chrome','fuji-neg','portra','canon','digicam','leica','leica-mono','disposable','sakura','fresh-green','summer','autumn','cold-snow'];
 const fileName=i=>'photo-tone-'+String(i+1).padStart(2,'0')+'-'+(NAMES[photos[i].set.look]||'look')+'.jpg';
 let stop=false;const STOP=new Error('stop');
-async function render(i,step){const img=await load(photos[i].url);return renderFull(img,fit(img,1200),photos[i].set,photos[i].tiff,f=>{if(stop)throw STOP;step(f)})}
+async function render(i,step){const img=await load(photos[i].url);return renderFull(img,fit(img,1200),photos[i].set,photos[i].tiff,photos[i].facts,f=>{if(stop)throw STOP;step(f)})}
 const mark=i=>{photos[i].saved=JSON.stringify(photos[i].set)};
 // Runs a save: locks the controls, shows progress and turns every failure into a sentence.
-async function job(total,work){if(busy)return;busy=true;stop=false;fold();$('run').hidden=false;say('');const lock=v=>document.querySelectorAll('.act button,#sliders input,#looks button,#same,#auto,#undo,#file').forEach(b=>{b.disabled=v});lock(true);
+async function job(total,work){if(busy)return;busy=true;stop=false;fold();$('run').hidden=false;say('');const lock=v=>document.querySelectorAll('.act button,#sliders input,#looks button,#same,#auto,#undo,#when button,#file').forEach(b=>{b.disabled=v});lock(true);
   const step=(done,f)=>{$('fill').style.width=(done+f)/total*100+'%';$('prog').textContent=(total>1?Math.min(done+1,total)+'/'+total+'장 만드는 중 ':'저장본 만드는 중 ')+Math.round(f*100)+'%'};
   try{step(0,0);await work(step)}
   catch(e){say(e===STOP?'저장을 멈췄어요.':e?.code==='declined'?'저장을 취소했어요.':e?.code==='rate_limited'?'잠시 뒤에 다시 눌러주세요.':e?.code==='too_large'?'파일이 너무 커요. 사진을 나눠서 저장해 주세요.':'저장본을 만들지 못했어요. 사진 수를 줄이거나 다른 사진으로 해보세요.')}

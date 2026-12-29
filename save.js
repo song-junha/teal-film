@@ -100,14 +100,16 @@ const STRIP=256;
 function recordEffect(effect,canvas,w,h,amount){const r={canvas,calls:[],save(){},restore(){},drawImage(...a){this.calls.push(a)}};effect(r,w,h,amount);return r}
 function replayEffect(x,r,top,rows){if(!r.calls.length)return;x.save();x.globalCompositeOperation=r.globalCompositeOperation;x.globalAlpha=r.globalAlpha;x.imageSmoothingQuality=r.imageSmoothingQuality;
   for(const[c,l,t,w,h]of r.calls)if(t<top+rows&&t+h>top)x.drawImage(c,l,t-top,w,h);x.restore()}
-// img: decoded original, small: the same picture up to 1200 px (for the glow and the drawing), step(0..1): progress. Returns the JPEG as byte chunks.
-async function renderFull(img,small,set,tiff,step){
+// img: decoded original, small: the same picture up to 1200 px (for the glow, the drawing and the sky), step(0..1): progress. Returns the JPEG as byte chunks.
+async function renderFull(img,small,set,tiff,facts,step){
   const w=img.naturalWidth,h=img.naturalHeight,T=bake(set.look,set),c=document.createElement('canvas');c.width=w;c.height=Math.min(STRIP,h);
-  const x=c.getContext('2d',{willReadFrequently:true}),jpg=jpegWriter(w,h,95,tiff&&rebuildExif(tiff,w,h)),effects=[];let art=null;
-  if(set.glow||set.art){const s=small.getContext('2d',{willReadFrequently:true}),D=s.getImageData(0,0,small.width,small.height);if(set.art){art=drawing(D);applyDrawing(D.data,D.width,D.height,0,D.height,art,set.art)}paint(D.data,T);s.putImageData(D,0,0);if(set.glow)effects.push(recordEffect(bloom,small,w,h,set.glow))}
+  const x=c.getContext('2d',{willReadFrequently:true}),jpg=jpegWriter(w,h,95,tiff&&rebuildExif(tiff,w,h)),effects=[],style=drawStyle(set.look);let art=null,sky=null,kind=null;
+  // lays the drawing and the painted sky over some lines; the sky is told apart by the colours the photo had before
+  const redo=(D,W,H,y)=>{const was=kind&&new Uint8ClampedArray(D.data);if(art)applyDrawing(D.data,W,H,y,D.height,art,set.art);if(kind)applySky(D.data,was,W,H,y,D.height,sky,set.cloud,kind,style==='paint')};
+  if(set.glow||set.art||set.cloud){const s=small.getContext('2d',{willReadFrequently:true}),D=s.getImageData(0,0,small.width,small.height);if(set.cloud){sky=skyModel(D,facts);kind=skyKind(set.look,sky,set.time);if(!sky&&kind!=='night')kind=null}if(set.art)art=drawing(D,sky,style);redo(D,D.width,D.height,0);if(sky)sky.size=Math.min(1500,Math.max(w,h));paint(D.data,T);s.putImageData(D,0,0);if(set.glow)effects.push(recordEffect(bloom,small,w,h,set.glow))}
   if(set.grain)effects.push(recordEffect(grain,c,w,h,set.grain));
   for(let y=0;y<h;y+=STRIP){const rows=Math.min(STRIP,h-y);x.clearRect(0,0,w,STRIP);x.drawImage(img,0,y,w,rows,0,0,w,rows);
-    let D=x.getImageData(0,0,w,rows);if(art)applyDrawing(D.data,w,h,y,rows,art,set.art);paint(D.data,T);
+    let D=x.getImageData(0,0,w,rows);redo(D,w,h,y);paint(D.data,T);
     if(effects.length){x.putImageData(D,0,0);for(const e of effects)replayEffect(x,e,y,rows);D=x.getImageData(0,0,w,rows)}
     jpg.add(D.data,rows);step((y+rows)/h);await new Promise(r=>setTimeout(r))}
   c.width=c.height=0;return jpg.end()}
