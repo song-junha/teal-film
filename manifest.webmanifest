@@ -1,0 +1,13 @@
+{
+  "name": "청록 필름 보정",
+  "short_name": "청록 필름",
+  "lang": "ko",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#262827",
+  "theme_color": "#262827",
+  "icons": [
+    {"src": "icon-180.png", "sizes": "180x180", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}
