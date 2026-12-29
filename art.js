@@ -31,8 +31,8 @@ function drawing(px,sky,style='paint'){const{width:w,height:h,data:d}=px,n=w*h,u
   const keep=boxMean(mapOf(n,i=>{const t=cl((Math.hypot(xx[i]-yy[i],2*xy[i])/(xx[i]+yy[i]+40)-.3)/.4);return t*t*(3-2*t)}),w,h,1);
   // The picture is simplified at half size: quicker, and the strokes come out large enough to be seen on a phone.
   const small=w>7&&h>7,W=small?w>>1:w,H=small?h>>1:h;let P=small?full.map(c=>half(c,w,h)):full;
-  if(fine)for(let i=0;i<3;i++)P=clean(P,W,H,R(3),220); // first the grain goes, then the brush turns soft edges into clear steps
-  for(const r of fine?[2,2,1]:[3,3,2])P=brush(P,W,H,R(r));
+  if(fine)for(let i=0;i<2;i++)P=clean(P,W,H,R(3),130); // first the grain goes, then a small brush turns soft edges into clear steps
+  for(const r of fine?[1,1]:[3,3,2])P=brush(P,W,H,R(r));
   if(small)P=P.map(c=>twice(c,W,H,w,h));
   const Z=bright(P),near=boxMean(Z,w,h,R(1)),far=boxMean(boxMean(Z,w,h,R(4)),w,h,R(2)),line=mapOf(n,i=>cl((far[i]-near[i]-3)/(fine?24:11))); // outlines: darker than their surroundings; inked ones are harder
   if(sky)for(let i=0;i<n;i++)line[i]*=1-sky.region[Math.min(sky.h-1,(i/w|0)/h*sky.h|0)*sky.w+Math.min(sky.w-1,i%w/w*sky.w|0)];
@@ -51,7 +51,7 @@ function applyDrawing(d,W,H,top,rows,m,amount,left=0,cols=W){if(!amount)return;c
     for(let x=0;x<cols;x++,i+=4){const t=TX[x];a=r0+X0[x];b=r0+X1[x];c=r1+X0[x];e=r1+X1[x];wa=(1-t)*(1-ty);wb=t*(1-ty);wc=(1-t)*ty;we=t*ty;
       const l=.299*d[i]+.587*d[i+1]+.114*d[i+2];let r=q(A0)*l+q(B0),g=q(A1)*l+q(B1),u=q(A2)*l+q(B2);
       const dt=l-(.299*r+.587*g+.114*u),v=Math.abs(dt);
-      if(fine){const s=cl((v-12)/26)*(.25+.5*q(keep))*dt;r+=s;g+=s;u+=s; // strong lines (letters, wires, window frames) come back most of the way, so they read but look painted; the grain of surfaces and loose clutter are gone
+      if(fine){const s=cl((v-8)/18)*(.45+.4*q(keep))*dt;r+=s;g+=s;u+=s; // strong lines (letters, wires, window frames) come back most of the way, so they read but look painted; the grain of surfaces and loose clutter are gone
         const z=.299*r+.587*g+.114*u,M=Math.max(r,g,u,1),grey=1-cl((M-Math.min(r,g,u))/M*2.2),sh=cl((140-z)/110)*(.3+.7*grey),li=cl((z-150)/90)**2;r=r*(1-.1*sh)+4*sh+14*li;g=g*(1-.05*sh)+6*sh+7*li;u=u*(1+.13*sh)+16*sh-9*li} // shadows turn violet-blue (grey ones most), lit sides warm
       else{if(v>14){const s=cl((v-14)/22)*(.2+.6*q(keep));r+=(d[i]-r)*s;g+=(d[i+1]-g)*s;u+=(d[i+2]-u)*s}r+=(252-r)*.13;g+=(240-g)*.13;u+=(212-u)*.13} // strong lines come back most of the way; everything takes the warm tint of the paper
       const z=.299*r+.587*g+.114*u,zi=z<0?0:z>255?255:z|0,ln=q(line);
