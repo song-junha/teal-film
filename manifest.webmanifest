@@ -1,6 +1,6 @@
 {
-  "name": "청록 필름 보정",
-  "short_name": "청록 필름",
+  "name": "색감 사진관",
+  "short_name": "색감 사진관",
   "lang": "ko",
   "start_url": "./",
   "display": "standalone",

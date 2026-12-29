@@ -34,11 +34,18 @@ function rebuildExif(t,w,h){
       if(e.bytes.length>4){d.setUint32(o+8,p,le);out.set(e.bytes,p);p+=e.bytes.length+(e.bytes.length&1)}else out.set(e.bytes,o+8);o+=12}};
   write(main,8);write(exif,at1);if(gps.size)write(gps,at2);
   return out.length<65000?out:null}
-// What the page tells the person about a picked photo.
-function photoFacts(t){if(!t)return{date:false,place:false};
+// What a photo's data says about where, when and in how much light it was taken. date and place: is it there at all.
+function photoFacts(t){const none={date:false,place:false,month:null,sun:null,light:null};if(!t)return none;
   const v=new DataView(t.buffer,t.byteOffset,t.byteLength),le=t[0]===0x49,main=readIfd(t,v,le,v.getUint32(4,le)),sub=k=>{const e=main.get(k);return e?readIfd(t,v,le,new DataView(e.bytes.buffer).getUint32(0,le)):new Map()};
-  const text=e=>e?String.fromCharCode(...e.bytes):'',g=sub(0x8825);
-  return{date:/^\d{4}:\d\d:\d\d/.test(text(sub(0x8769).get(0x9003)))&&!/^0000/.test(text(sub(0x8769).get(0x9003))),place:g.has(2)&&g.has(4)}}
+  const e=sub(0x8769),g=sub(0x8825),text=x=>x?String.fromCharCode(...x.bytes).replace(/\0.*$/s,''):'',rat=(x,i=0)=>{if(!x||x.bytes.length<i*8+8)return NaN;const d=new DataView(x.bytes.buffer);return d.getUint32(i*8,le)/d.getUint32(i*8+4,le)};
+  const m=/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(text(e.get(0x9003))),date=!!m&&+m[1]>0,place=g.has(2)&&g.has(4);if(!date)return{...none,place};
+  const zone=/^([+-])(\d\d):(\d\d)/.exec(text(e.get(0x9011))),offset=zone?(zone[1]==='-'?-1:1)*(+zone[2]+zone[3]/60):-new Date(+m[1],m[2]-1,+m[3],+m[4]).getTimezoneOffset()/60;
+  const deg=(k,ref,neg)=>(rat(g.get(k))+rat(g.get(k),1)/60+rat(g.get(k),2)/3600)*(text(g.get(ref))===neg?-1:1);let lat=place?deg(2,1,'S'):NaN,lon=place?deg(4,3,'W'):NaN;if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180)){lat=36;lon=offset*15-3} // no place: about right for the time zone
+  const iso=e.get(0x8827),f=rat(e.get(0x829d)),sec=rat(e.get(0x829a)),speed=iso&&iso.type===3?new DataView(iso.bytes.buffer).getUint16(0,le):NaN,light=Math.log2(f*f/sec*100/speed);
+  return{date,place,month:+m[2],sun:sunHeight(Date.UTC(m[1],m[2]-1,m[3],m[4],m[5],m[6])-offset*36e5,lat,lon),light:Number.isFinite(light)?light:null}}
+// Height of the sun above the horizon in degrees (good to about half a degree).
+function sunHeight(ms,lat,lon){const R=Math.PI/180,d=(ms-946728e6)/864e5,g=(357.529+.98560028*d)*R,L=(280.459+.98564736*d+1.915*Math.sin(g)+.02*Math.sin(2*g))*R,tilt=23.439*R,ra=Math.atan2(Math.cos(tilt)*Math.sin(L),Math.cos(L)),dec=Math.asin(Math.sin(tilt)*Math.sin(L)),hour=(280.46062+360.98564737*d+lon)*R-ra;
+  return Math.asin(Math.sin(lat*R)*Math.sin(dec)+Math.cos(lat*R)*Math.cos(dec)*Math.cos(hour))/R}
 
 // ---- JPEG writer (baseline, 4:2:0) ----
 const ZIGZAG=[0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63];
@@ -93,14 +100,14 @@ const STRIP=256;
 function recordEffect(effect,canvas,w,h,amount){const r={canvas,calls:[],save(){},restore(){},drawImage(...a){this.calls.push(a)}};effect(r,w,h,amount);return r}
 function replayEffect(x,r,top,rows){if(!r.calls.length)return;x.save();x.globalCompositeOperation=r.globalCompositeOperation;x.globalAlpha=r.globalAlpha;x.imageSmoothingQuality=r.imageSmoothingQuality;
   for(const[c,l,t,w,h]of r.calls)if(t<top+rows&&t+h>top)x.drawImage(c,l,t-top,w,h);x.restore()}
-// img: decoded original, small: the same picture up to 1200 px (for the glow), step(0..1): progress. Returns the JPEG as byte chunks.
+// img: decoded original, small: the same picture up to 1200 px (for the glow and the drawing), step(0..1): progress. Returns the JPEG as byte chunks.
 async function renderFull(img,small,set,tiff,step){
   const w=img.naturalWidth,h=img.naturalHeight,T=bake(set.look,set),c=document.createElement('canvas');c.width=w;c.height=Math.min(STRIP,h);
-  const x=c.getContext('2d',{willReadFrequently:true}),jpg=jpegWriter(w,h,95,tiff&&rebuildExif(tiff,w,h)),effects=[];
-  if(set.glow){const s=small.getContext('2d',{willReadFrequently:true}),D=s.getImageData(0,0,small.width,small.height);paint(D.data,T);s.putImageData(D,0,0);effects.push(recordEffect(bloom,small,w,h,set.glow))}
+  const x=c.getContext('2d',{willReadFrequently:true}),jpg=jpegWriter(w,h,95,tiff&&rebuildExif(tiff,w,h)),effects=[];let art=null;
+  if(set.glow||set.art){const s=small.getContext('2d',{willReadFrequently:true}),D=s.getImageData(0,0,small.width,small.height);if(set.art){art=drawing(D);applyDrawing(D.data,D.width,D.height,0,D.height,art,set.art)}paint(D.data,T);s.putImageData(D,0,0);if(set.glow)effects.push(recordEffect(bloom,small,w,h,set.glow))}
   if(set.grain)effects.push(recordEffect(grain,c,w,h,set.grain));
   for(let y=0;y<h;y+=STRIP){const rows=Math.min(STRIP,h-y);x.clearRect(0,0,w,STRIP);x.drawImage(img,0,y,w,rows,0,0,w,rows);
-    let D=x.getImageData(0,0,w,rows);paint(D.data,T);
+    let D=x.getImageData(0,0,w,rows);if(art)applyDrawing(D.data,w,h,y,rows,art,set.art);paint(D.data,T);
     if(effects.length){x.putImageData(D,0,0);for(const e of effects)replayEffect(x,e,y,rows);D=x.getImageData(0,0,w,rows)}
     jpg.add(D.data,rows);step((y+rows)/h);await new Promise(r=>setTimeout(r))}
   c.width=c.height=0;return jpg.end()}

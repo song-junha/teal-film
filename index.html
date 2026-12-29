@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>청록 필름 보정</title>
-<meta name="claude:search" content="A phone-friendly photo colour tool: pick photos, choose one of twenty-one looks in four groups (teal looks for clear day, sunset, snow, blue hour and food; soft and vivid anime-style looks; film and camera-style looks, one of them black and white; and looks for cherry blossom, fresh green, summer sky, autumn leaves and cold snow), adjust strength, sky colour, brightness, warmth, glow and grain, compare with the original, then save one photo or all of them at full size with the date and place kept. Photos are processed in the browser and it works offline once opened. Dark neutral darkroom look with cream text and teal accents. Also called a photo filter, preset or LUT app.">
+<title>색감 사진관</title>
+<meta name="claude:search" content="A phone-friendly photo colour tool: pick photos, choose one of twenty-one looks in four groups (situations, anime-style, film and camera, seasons) or let it pick one for each photo, apply a look to all, adjust strength, sky, brightness, warmth, a drawn look with flat areas and outlines, glow and grain, compare with the original, and save at full size with the date and place kept. Photos stay in the browser. Dark neutral darkroom look with cream text and teal accents. Also called a photo filter, preset or LUT app.">
 <meta name="theme-color" content="#262827">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="청록 필름">
+<meta name="apple-mobile-web-app-title" content="색감 사진관">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-512.png">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -34,21 +34,23 @@ h1{font-size:20px;line-height:1.1;font-weight:600;margin:0}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
 .cmp{position:absolute;right:12px;bottom:12px;padding:0 14px;background:#262827e6;color:var(--ink)}
 .cmp[aria-pressed=true]{background:var(--ink);color:#222}
+.tip{position:absolute;inset:12px 12px auto;margin:0;padding:10px 14px;border-radius:10px;background:var(--ink);color:#222;font-weight:600;z-index:1}
+.stage.over{outline:3px dashed var(--teal);outline-offset:-6px}
 .film{display:flex;gap:8px;overflow-x:auto;padding:10px 16px 0}
 .film button{flex:none;width:52px;height:52px;min-height:0;padding:0;overflow:hidden;background:none;border:3px solid transparent}
 .film button[aria-current=true]{border-color:var(--teal)}
 .film img{width:100%;height:100%;object-fit:cover;display:block}
 .film button{position:relative}
 .film button[data-saved]::after{content:"";position:absolute;right:3px;bottom:3px;width:14px;height:14px;border-radius:50%;background:var(--teal) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M3.5 7.2l2.3 2.3 4.6-4.8" fill="none" stroke="%2314302f" stroke-width="2"/></svg>')}
-.all{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:4px 16px 0;color:var(--mute);font-size:15px}
-.all button{background:none;color:var(--teal);padding:0;font-size:15px}
+.quick{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;padding:12px 16px 0}
+.quick button{padding:0 8px;font-size:15px;background:var(--panel);color:var(--teal)}
 </style>
 <div class="app">
 <div class="left">
-<header><h1>청록 필름 보정</h1><label class="pick">사진 고르기<input id="file" type="file" accept="image/*" multiple></label></header>
-<div class="stage" id="stage"><canvas id="view" role="img" aria-label="보정 미리보기"></canvas><button class="cmp" id="cmp" aria-pressed="false">원본 보기</button></div>
+<header><h1>색감 사진관</h1><label class="pick">사진 고르기<input id="file" type="file" accept="image/*,.heic,.heif" multiple></label></header>
+<div class="stage" id="stage"><canvas id="view" role="img" aria-label="보정 미리보기"></canvas><p class="tip" id="tip" role="status" hidden></p><button class="cmp" id="cmp" aria-pressed="false">원본 보기</button></div>
 <div class="film" id="film" aria-label="고른 사진" hidden></div>
-<div class="all" id="all" hidden><span id="count"></span><button id="same">이 보정을 모두에 적용</button></div>
+<div class="quick"><button id="auto">알아서 골라주기</button><button id="same" hidden>이 보정을 모두에</button></div>
 </div>
 <style>
 .tabs{display:grid;grid-template-columns:3fr 2.4fr 4fr 2.4fr;gap:2px;margin:12px 16px 0;padding:4px;border-radius:12px;background:var(--panel)}
@@ -66,6 +68,7 @@ input[type=range]{width:100%;height:44px;margin:0;background:none;accent-color:v
 .how{margin:0 16px 12px;padding:14px;border-radius:12px;background:#1d1f1e;display:grid;gap:8px}.how p{margin:0 0 6px;color:var(--mute);font-size:14px}
 .bar{height:6px;margin:0 16px 10px;border-radius:3px;background:var(--panel);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--teal)}
 .run{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 16px 6px}.run span{font-variant-numeric:tabular-nums}
+#undo{margin:4px 16px 8px;padding:0 14px;background:var(--panel);color:var(--ink);font-size:15px}
 #msg{margin:0;padding:0 16px;min-height:24px;color:var(--mute);font-size:15px}
 .note{margin:0;padding:4px 16px 24px;color:var(--mute);font-size:14px;max-width:60ch}
 #out{padding:0 16px 12px}#out img{width:100%;display:block;border-radius:10px}#out p{margin:0 0 8px}
@@ -77,29 +80,32 @@ input[type=range]{width:100%;height:44px;margin:0;background:none;accent-color:v
 <div id="sliders"></div>
 <div class="act"><button id="reset">초기화</button><button id="save">이 사진 저장</button><button id="saveall" hidden>모두 저장</button></div>
 <div id="run" hidden><div class="run"><span id="prog"></span><button id="stop">멈추기</button></div><div class="bar"><i id="fill"></i></div></div>
-<div class="how" id="ready" hidden><button id="send"></button><p>공유 화면이 뜨면 ‘이미지 저장’을 누르세요. 사진 앱에 새 사진으로 들어가요.</p></div>
+<div class="how" id="packed" hidden><button id="send"></button><p>공유 화면이 뜨면 ‘이미지 저장’을 누르세요. 사진 앱에 새 사진으로 들어가요.</p></div>
 <div class="how" id="how" hidden><button id="zip"></button><p>파일 하나로 묶어 저장해요. 아이폰은 파일 앱에서 ZIP을 누르면 폴더로 풀리고, 사진을 모두 선택해 공유 › 이미지 저장을 누르면 사진 앱에 한꺼번에 들어가요.</p><button id="each">한 장씩 이어서 저장</button><p>한 장마다 저장 창이 떠요. 사진이 몇 장 안 될 때 편해요.</p></div>
-<p id="msg" role="status"></p>
+<p id="msg" role="status"></p><button id="undo" hidden>되돌리기</button>
 <div id="out" hidden><p>아래 사진을 길게 눌러 저장하세요.</p><img id="outimg" alt="보정한 사진"></div>
 <p class="note">사진은 이 화면 안에서만 처리되고 어디로도 전송되지 않아요. 저장본은 원본과 같은 크기의 새 JPG이고 촬영 날짜와 위치가 그대로 들어가요. 원본은 바뀌지 않아요.</p>
 </div>
 </div>
 <script src="engine.js"></script>
+<script src="art.js"></script>
+<script src="pick.js"></script>
 <script src="save.js"></script>
 <script>
 {
-const $=i=>document.getElementById(i),BASE={look:0,amount:100,sky:0,light:0,warm:0,glow:0,grain:0},GROUPS=['상황별','애니','필름·카메라','계절'];
-const SL=[['amount','세기',0,100,1],['sky','하늘 청록',-50,50,1],['light','밝기',-1,1,.05],['warm','따뜻함',-30,30,1],['glow','빛 번짐',0,100,1],['grain','필름 입자',0,100,1]];
+const $=i=>document.getElementById(i),BASE={look:0,amount:100,sky:0,light:0,warm:0,art:0,glow:0,grain:0},GROUPS=['상황별','애니','필름·카메라','계절'];
+const SL=[['amount','세기',0,100,1],['sky','하늘 청록',-50,50,1],['light','밝기',-1,1,.05],['warm','따뜻함',-30,30,1],['art','그림체',0,100,1],['glow','빛 번짐',0,100,1],['grain','필름 입자',0,100,1]];
 let group=0,made={};
-const extras=i=>({glow:LOOKS[i].glow||0,grain:LOOKS[i].grain||0});
+const extras=i=>({art:LOOKS[i].art??(LOOKS[i].g===1?100:0),glow:LOOKS[i].glow||0,grain:LOOKS[i].grain||0}); // anime looks are drawn
 let photos=[],cur=-1,showOrig=false,src=null,small=null,busy=false,queued=false,last=null;
 try{last=JSON.parse(localStorage.getItem('teal-film')||'null')}catch(e){}
 const valid=s=>s&&Number.isInteger(s.look)&&LOOKS[s.look]&&SL.every(([k,,a,b])=>typeof s[k]==='number'&&s[k]>=a&&s[k]<=b);
-const full=s=>s&&typeof s==='object'?{...BASE,...s}:null; // settings saved before the glow and grain sliders still load
+const full=s=>s&&typeof s==='object'?{...BASE,...(LOOKS[s.look]&&{art:extras(s.look).art}),...s}:null; // settings saved before a slider existed still load
 last=full(last);let start=valid(last)?last:BASE;
 const S=()=>photos[cur]?.set||start,view=$('view'),vx=view.getContext('2d',{willReadFrequently:true});
-const say=t=>{$('msg').textContent=t},saved=p=>p.saved===JSON.stringify(p.set); // saved with exactly these settings
-let ready=null;const fold=()=>{ready=null;$('out').hidden=$('how').hidden=$('ready').hidden=true};
+const say=t=>{$('msg').textContent=t},tip=t=>{$('tip').textContent=t;$('tip').hidden=!t},saved=p=>p.saved===JSON.stringify(p.set); // saved with exactly these settings
+let packed=null,before=null,drawn=null; // files waiting for the share sheet, settings to go back to, the open photo as a drawing
+const fold=()=>{packed=before=null;$('out').hidden=$('how').hidden=$('packed').hidden=$('undo').hidden=true};
 
 $('looks').innerHTML=LOOKS.map((l,i)=>`<button data-i="${i}" id="look${i}"><canvas width="96" height="96"></canvas>${l.name}</button>`).join('');
 $('tabs').innerHTML=GROUPS.map((n,i)=>`<button id="tab${i}" data-g="${i}">${n}</button>`).join('');
@@ -113,13 +119,15 @@ function tab(g){group=g;[...$('tabs').children].forEach((b,i)=>b.setAttribute('a
 function sync(){const s=S();[...$('looks').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===s.look)));
   for(const[k]of SL){$('s-'+k).value=s[k];const v=s[k];$('o-'+k).textContent=k==='amount'?v+'%':(v>0?'+':'')+(k==='light'?v.toFixed(2).replace(/\.?0+$/,''):v)}
   [...$('film').children].forEach((b,i)=>{b.setAttribute('aria-current',String(i===cur));b.toggleAttribute('data-saved',saved(photos[i]))})}
-function draw(){if(!src)return;const d=new ImageData(new Uint8ClampedArray(src.data),src.width,src.height);if(!showOrig)paint(d.data,bake(S().look,S()));vx.putImageData(d,0,0);if(!showOrig){bloom(vx,src.width,src.height,S().glow);grain(vx,src.width,src.height,S().grain)}}
-function redraw(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;draw()})}
+function draw(){if(!src)return;const d=new ImageData(new Uint8ClampedArray(src.data),src.width,src.height);if(!showOrig){const k=S().art/100;if(k)for(let i=0,a=d.data;i<a.length;i++)a[i]+=(drawn[i]-a[i])*k;paint(d.data,bake(S().look,S()))}vx.putImageData(d,0,0);if(!showOrig){bloom(vx,src.width,src.height,S().glow);grain(vx,src.width,src.height,S().grain)}}
+// The drawing takes a second or two, so it is made once per photo and only when a look needs it.
+function redraw(){if(queued||!src)return;queued=true;const go=()=>{queued=false;draw()};if(!S().art||drawn||showOrig)return requestAnimationFrame(go);
+  tip('그림체로 바꾸는 중이에요.');setTimeout(()=>{const d=new Uint8ClampedArray(src.data);applyDrawing(d,src.width,src.height,0,src.height,drawing(src),100);drawn=d;tip('');go()},50)}
 function chips(){if(!small)return;[...$('looks').children].forEach((b,i)=>{if(LOOKS[i].g!==group||made[i])return;made[i]=1;const d=new ImageData(new Uint8ClampedArray(small.data),96,96);paint(d.data,bake(i,BASE));b.firstChild.getContext('2d').putImageData(d,0,0)})}
 async function open(i){cur=i;$('out').hidden=true;const p=photos[i],img=await load(p.url);if(cur!==i)return;
-  const c=fit(img,1200);src=pixels(c);view.width=c.width;view.height=c.height;
+  const c=fit(img,1200);src=pixels(c);drawn=null;view.width=c.width;view.height=c.height;
   const q=document.createElement('canvas');q.width=q.height=96;const m=Math.min(c.width,c.height);q.getContext('2d',{willReadFrequently:true}).drawImage(c,(c.width-m)/2,(c.height-m)/2,m,m,0,0,96,96);small=pixels(q);made={};tab(LOOKS[S().look].g);
-  sync();draw();chips()}
+  sync();vx.putImageData(src,0,0);redraw();chips()}
 function change(o){const s={...S(),...o};if(photos[cur])photos[cur].set=s;start=s;try{localStorage.setItem('teal-film',JSON.stringify(s))}catch(e){}fold();say('');sync();redraw()}
 
 $('looks').addEventListener('click',e=>{const b=e.target.closest('button');if(b)change({look:+b.dataset.i,...extras(+b.dataset.i)})});
@@ -129,19 +137,43 @@ $('reset').addEventListener('click',()=>change({...BASE,look:S().look,...extras(
 const orig=v=>{showOrig=v;$('cmp').setAttribute('aria-pressed',String(v));$('cmp').textContent=v?'보정 보기':'원본 보기';redraw()};
 $('cmp').addEventListener('click',()=>orig(!showOrig));
 
-function film(){const many=photos.length>1;$('film').hidden=$('all').hidden=$('saveall').hidden=!many;$('save').parentNode.classList.toggle('many',many);$('count').textContent=photos.length+'장';$('zip').textContent=photos.length+'장을 ZIP으로 저장';
+function film(){const many=photos.length>1;$('film').hidden=$('same').hidden=$('saveall').hidden=!many;$('save').parentNode.classList.toggle('many',many);$('auto').textContent=many?'사진마다 골라주기':'알아서 골라주기';$('zip').textContent=photos.length+'장을 ZIP으로 저장';
   $('film').replaceChildren(...photos.map((p,i)=>{const b=document.createElement('button'),m=document.createElement('img');m.src=p.thumb;m.alt=(i+1)+'번째 사진';b.append(m);b.onclick=()=>{if(!busy)open(i)};return b}))}
-$('same').addEventListener('click',()=>{fold();for(const p of photos)p.set={...S()};sync();say(photos.length+'장에 같은 보정을 적용했어요.')});
-const thumb=img=>{const m=Math.min(img.naturalWidth,img.naturalHeight),c=document.createElement('canvas');c.width=c.height=104;c.getContext('2d').drawImage(img,(img.naturalWidth-m)/2,(img.naturalHeight-m)/2,m,m,0,0,104,104);return c.toDataURL('image/jpeg',.8)};
-$('file').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length||busy)return;fold();
-  const add=[];let bad=0,n=0;for(const f of fs){say('사진을 여는 중이에요. '+(++n)+'/'+fs.length);const url=URL.createObjectURL(f);
-    try{const img=await load(url),raw=findExif(new Uint8Array(await f.arrayBuffer())),tiff=raw&&raw.slice();add.push({url,tiff,facts:photoFacts(tiff),thumb:thumb(img),set:{...start}})}catch(x){bad++;URL.revokeObjectURL(url)}}
-  if(add.length){photos=photos.filter(p=>!p.sample);const at=photos.length;photos.push(...add);film();await open(at)}
-  const noPlace=add.filter(p=>!p.facts.place).length,noDate=add.filter(p=>!p.facts.date).length,t=[];
-  if(bad)t.push(bad+'장은 열 수 없는 형식이에요. JPG로 바꿔서 다시 골라주세요.');
-  if(noDate)t.push(noDate+'장에는 촬영 날짜가 없어요.');
-  if(noPlace)t.push(noPlace+'장에는 위치 정보가 없어요. 원본에 있는데 빠졌다면 사진 고르는 화면의 옵션에서 위치를 켜고 다시 골라주세요.');
-  say(t.join(' '))});
+// One step for all photos, with a way back.
+function all(set,text){const old=photos.map(p=>p.set);fold();for(const p of photos)p.set=set(p);before=old;$('undo').hidden=false;if(photos[cur]){tab(LOOKS[S().look].g);start={...S()}}sync();redraw();say(text)}
+$('same').addEventListener('click',()=>{const s={...S()};all(()=>({...s}),photos.length+'장에 같은 보정을 적용했어요.')});
+$('auto').addEventListener('click',()=>{const count=new Map(),picks=new Map(photos.map(p=>[p,suggest(p.mini,p.facts)]));for(const{look,why}of picks.values()){const k=LOOKS[look].name+' ('+why+')';count.set(k,(count.get(k)||0)+1)}
+  all(p=>{const{look}=picks.get(p);return{...BASE,look,...extras(look)}},photos.length>1?[...count].map(([k,n])=>k+' '+n+'장').join(', ')+'으로 골랐어요.':[...count.keys()][0]+' 색감을 골랐어요.')});
+$('undo').addEventListener('click',()=>{const old=before;fold();if(!old)return;photos.forEach((p,i)=>{if(old[i])p.set=old[i]});start={...S()};tab(LOOKS[S().look].g);sync();redraw();say('되돌렸어요.')});
+const canvas=(w,h,draw)=>{const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d',{willReadFrequently:true}));return c};
+const thumb=img=>{const m=Math.min(img.naturalWidth,img.naturalHeight);return canvas(104,104,x=>x.drawImage(img,(img.naturalWidth-m)/2,(img.naturalHeight-m)/2,m,m,0,0,104,104)).toDataURL('image/jpeg',.8)};
+const mini=img=>{const a=canvas(256,256,x=>x.drawImage(img,0,0,256,256));return pixels(canvas(64,64,x=>x.drawImage(a,0,0,64,64)))};
+// Chrome-based windows cannot show iPhone HEIC photos, so those are turned into JPEG here first, still inside the page.
+const CDN='https://cdn.jsdelivr.net/npm/heic-to@1.5.2/dist/';let heicLib=null;
+async function isHeic(f){const b=new Uint8Array(await f.slice(0,32).arrayBuffer()),s=String.fromCharCode(...b);return s.slice(4,8)==='ftyp'&&/hei[cxms]|hev[cx]|mif1|msf1/.test(s.slice(8))}
+const iife=()=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=CDN+'iife/heic-to.js';s.onload=()=>window.HeicTo?ok(o=>window.HeicTo(o)):no(new Error('lib'));s.onerror=()=>no(new Error('lib'));document.head.append(s)});
+async function toJpeg(f){const opt={blob:f,type:'image/jpeg',quality:.95};
+  try{const m=await import(CDN+'csp/heic-to.js');return await m.heicTo(opt)}
+  catch(e){heicLib=heicLib||iife();try{return await(await heicLib)(opt)}catch(x){heicLib=null;throw x}}}
+async function ready(f,note){let url=URL.createObjectURL(f);
+  try{await load(url);return url}catch(e){URL.revokeObjectURL(url);if(!await isHeic(f))throw new Error('type')}
+  tip('아이폰 사진(HEIC)을 변환하는 중이에요'+note+'. 몇 초 걸려요.');
+  let j;try{j=await toJpeg(f)}catch(e){throw new Error('heic')}
+  url=URL.createObjectURL(j);await load(url);return url}
+async function take(list){const fs=[...list];if(!fs.length||busy)return;fold();say('');const add=[],why=new Set();
+  for(const[i,f]of fs.entries()){const note=fs.length>1?' ('+(i+1)+'/'+fs.length+')':'';tip('사진을 여는 중이에요'+note+'.');
+    try{const url=await ready(f,note),img=await load(url),raw=findExif(new Uint8Array(await f.arrayBuffer())),tiff=raw&&raw.slice();add.push({url,tiff,facts:photoFacts(tiff),thumb:thumb(img),mini:mini(img),set:{...start}})}catch(e){why.add(e.message==='heic'?'heic':'type')}}
+  const bad=fs.length-add.length;
+  if(add.length){photos=photos.filter(p=>!p.sample);const at=photos.length;photos.push(...add);film();try{await open(at)}catch(e){why.add('type')}}
+  tip(why.has('heic')?bad+'장은 HEIC 변환에 실패했어요. 사진을 JPG로 내보낸 뒤 다시 골라주세요.':why.size?(bad||1)+'장은 열 수 없는 형식이에요. JPG나 PNG로 골라주세요.':'');
+  const noDate=add.filter(p=>!p.facts.date).length,noPlace=add.filter(p=>!p.facts.place).length;
+  say([noDate&&noDate+'장에는 촬영 날짜가 없어요.',noPlace&&noPlace+'장에는 위치 정보가 없어요. 원본에 있는데 빠졌다면 사진 고르는 화면의 옵션에서 위치를 켜고 다시 골라주세요.'].filter(Boolean).join(' '))}
+$('file').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';await take(fs)});
+const st=$('stage');
+for(const n of['dragenter','dragover'])st.addEventListener(n,e=>{e.preventDefault();st.classList.add('over')});
+for(const n of['dragleave','drop'])st.addEventListener(n,e=>{e.preventDefault();st.classList.remove('over')});
+st.addEventListener('drop',e=>take(e.dataTransfer.files));
+addEventListener('paste',e=>{const fs=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'));if(fs.length)take(fs)});
 
 let dl=null;window.claude?.use?.('downloads').then(d=>{dl=d}).catch(()=>{});
 // Ways to hand over a file, best first: the phone's share sheet (goes into the photo library, many at once),
@@ -150,22 +182,22 @@ const jpgFile=(parts,name)=>new File(parts,name,{type:'image/jpeg'}),alone=self=
 const canShare=alone&&matchMedia('(pointer:coarse)').matches&&!!navigator.canShare?.({files:[jpgFile(['x'],'x.jpg')]});
 function link(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000)}
 const NAMES=['day','sunset','snow','night','food','anime-sky','anime-dusk','anime-soft','fuji-chrome','fuji-neg','portra','canon','digicam','leica','leica-mono','disposable','sakura','fresh-green','summer','autumn','cold-snow'];
-const fileName=i=>'teal-film-'+String(i+1).padStart(2,'0')+'-'+(NAMES[photos[i].set.look]||'look')+'.jpg';
+const fileName=i=>'photo-tone-'+String(i+1).padStart(2,'0')+'-'+(NAMES[photos[i].set.look]||'look')+'.jpg';
 let stop=false;const STOP=new Error('stop');
 async function render(i,step){const img=await load(photos[i].url);return renderFull(img,fit(img,1200),photos[i].set,photos[i].tiff,f=>{if(stop)throw STOP;step(f)})}
 const mark=i=>{photos[i].saved=JSON.stringify(photos[i].set)};
 // Runs a save: locks the controls, shows progress and turns every failure into a sentence.
-async function job(total,work){if(busy)return;busy=true;stop=false;fold();$('run').hidden=false;say('');const lock=v=>document.querySelectorAll('.act button,#sliders input,#looks button,#same,#file').forEach(b=>{b.disabled=v});lock(true);
+async function job(total,work){if(busy)return;busy=true;stop=false;fold();$('run').hidden=false;say('');const lock=v=>document.querySelectorAll('.act button,#sliders input,#looks button,#same,#auto,#undo,#file').forEach(b=>{b.disabled=v});lock(true);
   const step=(done,f)=>{$('fill').style.width=(done+f)/total*100+'%';$('prog').textContent=(total>1?Math.min(done+1,total)+'/'+total+'장 만드는 중 ':'저장본 만드는 중 ')+Math.round(f*100)+'%'};
   try{step(0,0);await work(step)}
   catch(e){say(e===STOP?'저장을 멈췄어요.':e?.code==='declined'?'저장을 취소했어요.':e?.code==='rate_limited'?'잠시 뒤에 다시 눌러주세요.':e?.code==='too_large'?'파일이 너무 커요. 사진을 나눠서 저장해 주세요.':'저장본을 만들지 못했어요. 사진 수를 줄이거나 다른 사진으로 해보세요.')}
   busy=false;lock(false);$('run').hidden=true;sync()}
 // The share sheet opens only right after a tap. If making the files took longer than that, a button asks for one more tap.
-async function send(){if(!ready)return;const{files,list}=ready;
+async function send(){if(!packed)return;const{files,list}=packed;
   try{await navigator.share({files});list.forEach(mark);fold();sync();say(files.length+'장을 공유 화면으로 보냈어요.')}
-  catch(e){$('send').textContent=files.length+'장을 사진 앱에 저장';$('ready').hidden=false;$('ready').scrollIntoView({block:'nearest'});say(e?.name==='AbortError'?'저장을 취소했어요. 버튼을 다시 누르면 바로 열려요.':'')}}
+  catch(e){$('send').textContent=files.length+'장을 사진 앱에 저장';$('packed').hidden=false;$('packed').scrollIntoView({block:'nearest'});say(e?.name==='AbortError'?'저장을 취소했어요. 버튼을 다시 누르면 바로 열려요.':'')}}
 $('send').addEventListener('click',send);
-async function share(list){await job(list.length,async step=>{const files=[];for(const i of list)files.push(jpgFile(await render(i,f=>step(files.length,f)),fileName(i)));ready={files,list}});await send()}
+async function share(list){await job(list.length,async step=>{const files=[];for(const i of list)files.push(jpgFile(await render(i,f=>step(files.length,f)),fileName(i)));packed={files,list}});await send()}
 let outUrl=null;
 function inline(blob){if(outUrl)URL.revokeObjectURL(outUrl);outUrl=URL.createObjectURL(blob);$('outimg').src=outUrl;$('out').hidden=false;$('out').scrollIntoView({block:'nearest'})}
 $('save').addEventListener('click',()=>{const i=cur;if(i<0)return;if(canShare)return share([i]);
@@ -177,7 +209,7 @@ $('save').addEventListener('click',()=>{const i=cur;if(i<0)return;if(canShare)re
 $('saveall').addEventListener('click',()=>{if(canShare)return share(photos.map((p,i)=>i));if(!dl&&alone)return zip();
   if(!dl)return say('이 화면에서는 한꺼번에 저장할 수 없어요. ‘이 사진 저장’으로 한 장씩 저장해 주세요.');
   $('how').hidden=!$('how').hidden;$('how').scrollIntoView({block:'nearest'})});
-const zip=()=>job(photos.length,async step=>{const z=zipWriter(),name='teal-film-'+photos.length+'.zip';for(let i=0;i<photos.length;i++)z.add(fileName(i),await render(i,f=>step(i,f)));
+const zip=()=>job(photos.length,async step=>{const z=zipWriter(),name='photo-tone-'+photos.length+'.zip';for(let i=0;i<photos.length;i++)z.add(fileName(i),await render(i,f=>step(i,f)));
   if(dl){$('prog').textContent='저장 창을 확인하세요';await dl.save({filename:name,data:z.end()})}else link(z.end(),name);photos.forEach((p,i)=>mark(i));say(photos.length+'장을 ZIP 하나로 저장했어요.')});
 $('zip').addEventListener('click',zip);
 $('each').addEventListener('click',()=>{const all=photos.map((p,i)=>i),rest=all.filter(i=>!saved(photos[i])),list=rest.length?rest:all;let n=0; // after a stop, carry on with the ones still unsaved
@@ -187,8 +219,8 @@ $('each').addEventListener('click',()=>{const all=photos.map((p,i)=>i),rest=all.
 $('stop').addEventListener('click',()=>{stop=true});
 
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({set:start}));const kept=full(hot?.data?.set);if(valid(kept))start=kept;
-photos=[{url:'sample.jpg',tiff:null,set:{...start},sample:true}];tab(LOOKS[start.look].g);sync();
-open(0).catch(()=>say('위의 ‘사진 고르기’를 눌러 시작하세요.'));
+photos=[{url:'sample.jpg',tiff:null,facts:photoFacts(null),set:{...start},sample:true}];tab(LOOKS[start.look].g);sync();
+open(0).then(async()=>{photos[0].mini??=mini(await load(photos[0].url))}).catch(()=>say('위의 ‘사진 고르기’를 눌러 시작하세요.'));
 if(alone)navigator.serviceWorker?.register('sw.js').catch(()=>{}); // keeps the page for use without internet
 }
 </script>
