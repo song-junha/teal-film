@@ -93,25 +93,36 @@ function jpegWriter(w,h,quality,exif){
         const o=y*W+x,c=(y>>1)*CW+(x>>1);block(Y,o,W,0);block(Y,o+8,W,0);block(Y,o+8*W,W,0);block(Y,o+8*W+8,W,0);block(U,c,CW,1);block(V,c,CW,2)}},
     end(){if(bits)put((1<<8-bits)-1,8-bits);out[n++]=0xff;out[n++]=0xd9;parts.push(out.slice(0,n));return parts}}}
 
-// ---- The full-size picture ----
+// ---- The finished picture, at any size ----
+// The saved file and the zoomed view on screen are both made here, so what is seen zoomed in is what gets saved.
 const STRIP=256;
-// engine.js draws its glow and grain over a whole canvas. These two run such an effect once for the full size, note what it draws,
-// and repeat that for one strip, so engine.js can change without touching this file.
+// engine.js draws its glow and grain over a whole canvas. These two run such an effect once for the whole picture, note what it draws,
+// and repeat that for one part of it, so engine.js can change without touching this file.
 function recordEffect(effect,canvas,w,h,amount){const r={canvas,calls:[],save(){},restore(){},drawImage(...a){this.calls.push(a)}};effect(r,w,h,amount);return r}
-function replayEffect(x,r,top,rows){if(!r.calls.length)return;x.save();x.globalCompositeOperation=r.globalCompositeOperation;x.globalAlpha=r.globalAlpha;x.imageSmoothingQuality=r.imageSmoothingQuality;
-  for(const[c,l,t,w,h]of r.calls)if(t<top+rows&&t+h>top)x.drawImage(c,l,t-top,w,h);x.restore()}
-// img: decoded original, small: the same picture up to 1200 px (for the glow, the drawing and the sky), step(0..1): progress. Returns the JPEG as byte chunks.
-async function renderFull(img,small,set,tiff,facts,step){
-  const w=img.naturalWidth,h=img.naturalHeight,T=bake(set.look,set),c=document.createElement('canvas');c.width=w;c.height=Math.min(STRIP,h);
-  const x=c.getContext('2d',{willReadFrequently:true}),jpg=jpegWriter(w,h,95,tiff&&rebuildExif(tiff,w,h)),effects=[],style=drawStyle(set.look);let art=null,sky=null,kind=null;
-  // lays the drawing and the painted sky over some lines; the sky is told apart by the colours the photo had before
-  const redo=(D,W,H,y)=>{const was=kind&&new Uint8ClampedArray(D.data);if(art)applyDrawing(D.data,W,H,y,D.height,art,set.art);if(kind)applySky(D.data,was,W,H,y,D.height,sky,set.cloud,kind,style==='paint')};
-  if(set.glow||set.art||set.cloud){const s=small.getContext('2d',{willReadFrequently:true}),D=s.getImageData(0,0,small.width,small.height);if(set.cloud){sky=skyModel(D,facts);kind=skyKind(set.look,sky,set.time);if(!sky&&kind!=='night')kind=null}if(set.art)art=drawing(D,sky,style);redo(D,D.width,D.height,0);if(sky)sky.size=Math.min(1500,Math.max(w,h));paint(D.data,T);s.putImageData(D,0,0);if(set.glow)effects.push(recordEffect(bloom,small,w,h,set.glow))}
-  if(set.grain)effects.push(recordEffect(grain,c,w,h,set.grain));
-  for(let y=0;y<h;y+=STRIP){const rows=Math.min(STRIP,h-y);x.clearRect(0,0,w,STRIP);x.drawImage(img,0,y,w,rows,0,0,w,rows);
-    let D=x.getImageData(0,0,w,rows);redo(D,w,h,y);paint(D.data,T);
-    if(effects.length){x.putImageData(D,0,0);for(const e of effects)replayEffect(x,e,y,rows);D=x.getImageData(0,0,w,rows)}
-    jpg.add(D.data,rows);step((y+rows)/h);await new Promise(r=>setTimeout(r))}
+function replayEffect(x,r,left,top,cols,rows){if(!r.calls.length)return;x.save();x.globalCompositeOperation=r.globalCompositeOperation;x.globalAlpha=r.globalAlpha;x.imageSmoothingQuality=r.imageSmoothingQuality;
+  for(const[c,l,t,w,h]of r.calls)if(t<top+rows&&t+h>top&&l<left+cols&&l+w>left)x.drawImage(c,l-left,t-top,w,h);x.restore()}
+// Works out what is laid over a photo: the colours, the drawing, the sky and the picture that the glow comes from.
+// px: the photo at up to 1200 px (ImageData). keep: what was worked out for this photo before; it is reused and added to.
+function prepare(px,set,facts,keep={}){const{width:w,height:h}=px,style=drawStyle(set.look),P={set,style,T:bake(set.look,set),art:null,sky:null,kind:null,small:null};
+  if(set.art||set.cloud){if(!('sky'in keep))keep.sky=skyModel(px,facts);P.sky=keep.sky}
+  if(set.cloud){P.kind=skyKind(set.look,P.sky,set.time);if(!P.sky&&P.kind!=='night')P.kind=null}
+  if(set.art){if(keep.artStyle!==style){keep.art=drawing(px,P.sky,style);keep.artStyle=style}P.art=keep.art}
+  if(set.glow){const key=JSON.stringify(set);if(keep.glowKey!==key){const g=new ImageData(new Uint8ClampedArray(px.data),w,h),c=document.createElement('canvas');lay(g.data,w,h,0,0,w,h,P);paint(g.data,P.T);
+      c.width=w;c.height=h;c.getContext('2d').putImageData(g,0,0);keep.glow=c;keep.glowKey=key}P.small=keep.glow}
+  return P}
+// Lays the drawing and the painted sky over one part of the W x H picture: cols x rows pixels from (left, top).
+function lay(d,W,H,left,top,cols,rows,P){const was=P.kind&&new Uint8ClampedArray(d); // the sky is told apart by the colours the photo had before
+  if(P.art)applyDrawing(d,W,H,top,rows,P.art,P.set.art,left,cols);if(P.kind)applySky(d,was,W,H,top,rows,P.sky,P.set.cloud,P.kind,P.style==='paint',left,cols)}
+// What glow and grain draw on a W x H picture, to be repeated on each part of it.
+const effectsOf=(P,W,H)=>[P.set.glow&&recordEffect(bloom,P.small,W,H,P.set.glow),P.set.grain&&recordEffect(grain,null,W,H,P.set.grain)].filter(Boolean);
+// Canvas x holds one part of the photo, cols x rows pixels from (left, top) of the W x H picture. This turns it into the finished picture.
+function finish(x,W,H,left,top,cols,rows,P,effects){const D=x.getImageData(0,0,cols,rows);lay(D.data,W,H,left,top,cols,rows,P);paint(D.data,P.T);x.putImageData(D,0,0);for(const e of effects)replayEffect(x,e,left,top,cols,rows)}
+// img: decoded original, px: the same picture at up to 1200 px, step(0..1): progress. Returns the JPEG as byte chunks.
+async function renderFull(img,px,set,tiff,facts,step,keep){
+  const w=img.naturalWidth,h=img.naturalHeight,P=prepare(px,set,facts,keep),effects=effectsOf(P,w,h),c=document.createElement('canvas');c.width=w;c.height=Math.min(STRIP,h);
+  const x=c.getContext('2d',{willReadFrequently:true}),jpg=jpegWriter(w,h,95,tiff&&rebuildExif(tiff,w,h));
+  for(let y=0;y<h;y+=STRIP){const rows=Math.min(STRIP,h-y);x.clearRect(0,0,w,STRIP);x.drawImage(img,0,y,w,rows,0,0,w,rows);finish(x,w,h,0,y,w,rows,P,effects);
+    jpg.add(x.getImageData(0,0,w,rows).data,rows);step((y+rows)/h);await new Promise(r=>setTimeout(r))}
   c.width=c.height=0;return jpg.end()}
 
 // ---- ZIP (stored, photos do not shrink) ----

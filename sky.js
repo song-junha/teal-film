@@ -82,22 +82,23 @@ function skyModel(px,facts){if(facts&&facts.light!==null&&facts.light<7&&facts.s
   for(let i=0;i<n;i++){const x=Math.min(px.width-1,Math.round((i%s.w+.5)/s.w*px.width)),y=Math.min(px.height-1,Math.round(((i/s.w|0)+.5)/s.h*px.height)),j=(y*px.width+x)*4;s.lum[i]=.299*px.data[j]+.587*px.data[j+1]+.114*px.data[j+2]}
   const near=boxMean(R,s.w,s.h,k),inner=boxMean(R,s.w,s.h,1);s.gate=mapOf(n,i=>cl(near[i]*4));s.inner=mapOf(n,i=>ease(.55,.95,inner[i]));
   const L=[];for(let i=0;i<n;i++)if(s.region[i])L.push(s.lum[i]);L.sort((a,b)=>a-b);s.low=L[L.length*.1|0];s.high=Math.max(s.low+40,L[L.length*.97|0]);s.own=s.clouds>.14&&s.clouds<.8;s.grey=(f=>1-Math.min(...f)/Math.max(...f)<.17)(s.fit(s.deep*.4));
-  {const f=s.fit(s.deep*.5);s.warm=f[0]>f[2]+12}s.plan=planClouds(s,px.width,px.height,1+(px.data[4001]*31+px.data[90001%px.data.length]*7+px.width)%97);s.layers=new Map();s.size=1200;return s}
+  {const f=s.fit(s.deep*.5);s.warm=f[0]>f[2]+12}s.plan=planClouds(s,px.width,px.height,1+(px.data[4001]*31+px.data[90001%px.data.length]*7+px.width)%97);s.layers=new Map();s.lw=px.width;s.lh=px.height;return s} // the clouds are painted once, at the size the sky was found at
 // time: 1 day, 2 dusk, 3 night; 0 goes by the look and by whether the photo already has a sunset sky.
 const skyKind=(look,s,time)=>['','day','dusk','night'][time]||(s&&s.warm||/황혼/.test(LOOKS[look].name)?'dusk':'day');
 // Day for night: darker and bluer; the brightest spots stay, as lamps.
 function dark(d,i,k){const r=d[i],g=d[i+1],b=d[i+2],l=(.299*r+.587*g+.114*b)/255,t=255*(l*l*.6+.025),lamp=ease(.86,1,l)*.85,m=1-lamp;
   d[i]+=(t*.6*m+r*lamp-r)*k;d[i+1]+=(t*.82*m+g*lamp-g)*k;d[i+2]+=((t*1.3+8)*m+b*lamp-b)*k}
-// d: RGBA of `rows` lines that start at line `top` of the W x H picture, o: the same lines as they were in the photo.
+// d: RGBA of `rows` lines that start at line `top` of the W x H picture, o: the same lines as they were in the photo;
+// with left and cols, only `cols` columns from column `left`. W and H need not be whole numbers.
 // s: from skyModel(), or null (then only night darkens the picture); kind: day, dusk or night; soft: the painted style
-function applySky(d,o,W,H,top,rows,s,amount,kind,soft){const night=kind==='night';if(!amount||!s&&!night)return;const k=amount/100,C=soft?softSky(SKIES[kind]):SKIES[kind],u=Math.max(W,H);let layer=null,lw=1,lh=1,cut=1,floor=1;
-  if(s){const q=Math.min(1,s.size/u),key=kind+(soft?' soft ':' ')+Math.round(W*q);lw=Math.max(1,Math.round(W*q));lh=Math.max(1,Math.round(H*q));cut=Math.min(lh,Math.ceil((s.bottom+.07)*lh));floor=s.plan.floor*u/H;
+function applySky(d,o,W,H,top,rows,s,amount,kind,soft,left=0,cols=W){const night=kind==='night';if(!amount||!s&&!night)return;const k=amount/100,C=soft?softSky(SKIES[kind]):SKIES[kind],u=Math.max(W,H);let layer=null,lw=1,lh=1,cut=1,floor=1;
+  if(s){const key=kind+(soft?' soft':'');lw=s.lw;lh=s.lh;cut=Math.min(lh,Math.ceil((s.bottom+.07)*lh));floor=s.plan.floor*u/H;
     if(!s.own||night){if(!s.layers.has(key)){s.layers.clear();s.layers.set(key,paintClouds(s.plan,lw,cut,Math.max(lw,lh),C,{soft,stars:night,own:s.own}))}layer=s.layers.get(key)}}
   const pick=(M,w,h,x,y,n,j)=>{const a=Math.max(0,Math.min(w-1,x)),b=Math.max(0,Math.min(h-1,y)),x0=a|0,y0=b|0,x1=Math.min(w-1,x0+1),y1=Math.min(h-1,y0+1),t=a-x0,v=b-y0;return(M[(y0*w+x0)*n+j]*(1-t)+M[(y0*w+x1)*n+j]*t)*(1-v)+(M[(y1*w+x0)*n+j]*(1-t)+M[(y1*w+x1)*n+j]*t)*v};
   for(let y=0,i=0;y<rows;y++){const yy=(top+y+.5)/H,inSky=s&&yy<=s.bottom+.06;let f,sky,gy,ly,fM,fs;
-    if(inSky){f=s.fit(yy);sky=ramp(C.sky,(yy/floor)**.9);gy=yy*s.h-.5;ly=yy*lh-.5;fM=Math.max(...f);fs=1-Math.min(...f)/fM}else if(!night){i+=W*4;continue}
-    for(let x=0;x<W;x++,i+=4){let a=0,c;
-      if(inSky){const xx=(x+.5)/W,gx=xx*s.w-.5,g=pick(s.gate,s.w,s.h,gx,gy,1,0);
+    if(inSky){f=s.fit(yy);sky=ramp(C.sky,(yy/floor)**.9);gy=yy*s.h-.5;ly=yy*lh-.5;fM=Math.max(...f);fs=1-Math.min(...f)/fM}else if(!night){i+=cols*4;continue}
+    for(let x=0;x<cols;x++,i+=4){let a=0,c;
+      if(inSky){const xx=(left+x+.5)/W,gx=xx*s.w-.5,g=pick(s.gate,s.w,s.h,gx,gy,1,0);
         if(g>0){const r=o[i],e=o[i+1],b=o[i+2],far=Math.hypot(r-f[0],e-f[1],b-f[2]),inn=pick(s.inner,s.w,s.h,gx,gy,1,0),M=Math.max(r,e,b),sat=M?1-Math.min(r,e,b)/M:0;
           a=Math.max(g*(1-ease(26,62,far)),s.clouds>.05?inn*(1-ease(70,150,M<fM-20?far:0)):0);
           if(a>0){const lx=xx*lw-.5,L=j=>layer?pick(layer,lw,cut,lx,ly,4,j):0;

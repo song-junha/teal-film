@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>색감 사진관</title>
-<meta name="claude:search" content="A phone-friendly photo colour tool: pick photos, choose one of twenty-one looks in four groups (situations, anime-style, film and camera, seasons) or let it pick one for each photo, apply a look to all, adjust strength, sky, brightness, warmth, a drawn look with flat areas and outlines, painted day, dusk or night skies with heaped clouds, glow and grain, compare with the original, and save at full size with the date and place kept. Photos stay in the browser. Dark neutral darkroom look with cream text and teal accents. Also called a photo filter, preset or LUT app.">
+<meta name="claude:search" content="A phone-friendly photo colour tool: pick photos, choose one of twenty-one looks in four groups (situations, anime-style, film and camera, seasons) or let it pick one for each photo, apply a look to all, adjust strength, sky, brightness, warmth, a drawn look, painted day, dusk or night skies with clouds, glow and grain, compare with the original, view it large and zoom in to check details, and save at full size with the date and place kept. Photos stay in the browser. Dark neutral darkroom look with cream text and teal accents. Also called a photo filter, preset or LUT app.">
 <meta name="theme-color" content="#262827">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="색감 사진관">
@@ -30,10 +30,13 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;pa
 h1{font-size:20px;line-height:1.1;font-weight:600;margin:0}
 .pick{display:inline-flex;align-items:center;padding:0 16px;background:var(--ink);color:#222}
 .pick input{position:absolute;width:1px;height:1px;opacity:0}
-.stage{position:relative;background:#1d1f1e;height:min(50vh,560px);display:grid;place-items:center;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.stage{position:relative;background:#1d1f1e;height:min(50vh,560px);display:grid;place-items:center;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
-.cmp{position:absolute;right:12px;bottom:12px;padding:0 14px;background:#262827e6;color:var(--ink)}
-.cmp[aria-pressed=true]{background:var(--ink);color:#222}
+.cmp,.zoom{position:absolute;bottom:12px;padding:0 14px;background:#262827e6;color:var(--ink)}.cmp{right:12px}.zoom{left:12px}
+.cmp[aria-pressed=true],.zoom[aria-pressed=true]{background:var(--ink);color:#222}
+#sharp{inset:auto;object-fit:fill;pointer-events:none}
+.stage.big{position:fixed;inset:0;height:auto;z-index:5;touch-action:none}
+.here{display:none;position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:0 24px;background:var(--teal);color:var(--on)}.big .here{display:block}
 .tip{position:absolute;inset:12px 12px auto;margin:0;padding:10px 14px;border-radius:10px;background:var(--ink);color:#222;font-weight:600;z-index:1}
 .stage.over{outline:3px dashed var(--teal);outline-offset:-6px}
 .film{display:flex;gap:8px;overflow-x:auto;padding:10px 16px 0}
@@ -50,7 +53,7 @@ h1{font-size:20px;line-height:1.1;font-weight:600;margin:0}
 <div class="app">
 <div class="left">
 <header><h1>색감 사진관</h1><label class="pick">사진 고르기<input id="file" type="file" accept="image/*,.heic,.heif" multiple></label></header>
-<div class="stage" id="stage"><canvas id="view" role="img" aria-label="보정 미리보기"></canvas><p class="tip" id="tip" role="status" hidden></p><button class="cmp" id="cmp" aria-pressed="false">원본 보기</button></div>
+<div class="stage" id="stage"><canvas id="view" role="img" aria-label="보정 미리보기"></canvas><canvas id="sharp" aria-hidden="true" hidden></canvas><p class="tip" id="tip" role="status" hidden></p><button class="zoom" id="zoom" aria-pressed="false">크게 보기</button><button class="here" id="here">저장</button><button class="cmp" id="cmp" aria-pressed="false">원본 보기</button></div>
 <div class="film" id="film" aria-label="고른 사진" hidden></div>
 <div class="quick"><button id="auto">알아서 골라주기</button><button id="same" hidden>이 보정을 모두에</button></div>
 </div>
@@ -108,7 +111,7 @@ const full=s=>s&&typeof s==='object'?{...BASE,...(LOOKS[s.look]&&{art:extras(s.l
 last=full(last);let start=valid(last)?last:BASE;
 const S=()=>photos[cur]?.set||start,view=$('view'),vx=view.getContext('2d',{willReadFrequently:true});
 const say=t=>{$('msg').textContent=t},tip=t=>{$('tip').textContent=t;$('tip').hidden=!t},saved=p=>p.saved===JSON.stringify(p.set); // saved with exactly these settings
-let packed=null,before=null,redone=null; // files waiting for the share sheet, settings to go back to, the open photo as a drawing and with a painted sky
+let packed=null,before=null,redone=null,shown=null; // files waiting for the share sheet, settings to go back to, what was worked out for the open photo (sky, drawing), that photo with its decoded original
 const fold=()=>{packed=before=null;$('out').hidden=$('how').hidden=$('packed').hidden=$('undo').hidden=true};
 
 $('looks').innerHTML=LOOKS.map((l,i)=>`<button data-i="${i}" id="look${i}"><canvas width="96" height="96"></canvas>${l.name}</button>`).join('');
@@ -125,21 +128,22 @@ function sync(){const s=S();[...$('looks').children].forEach((b,i)=>b.setAttribu
   for(const[k]of SL){$('s-'+k).value=s[k];const v=s[k];$('o-'+k).textContent=k==='amount'?v+'%':(v>0?'+':'')+(k==='light'?v.toFixed(2).replace(/\.?0+$/,''):v)}
   $('when').hidden=!s.cloud;$('when').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===(s.time|0))));
   [...$('film').children].forEach((b,i)=>{b.setAttribute('aria-current',String(i===cur));b.toggleAttribute('data-saved',saved(photos[i]))})}
-function draw(){if(!src)return;const d=new ImageData(new Uint8ClampedArray(src.data),src.width,src.height);if(!showOrig){const k=S().art/100,m=S().cloud/100,{art,sky}=redone||{},a=d.data;if(k&&art)for(let i=0;i<a.length;i++)a[i]+=(art[i]-a[i])*k;
-    if(m&&sky)for(let i=0;i<a.length;i++){const t=sky[0][i]+(sky[1][i]-sky[0][i])*k;a[i]+=(t-a[i])*m}paint(d.data,bake(S().look,S()))}vx.putImageData(d,0,0);if(!showOrig){bloom(vx,src.width,src.height,S().glow);grain(vx,src.width,src.height,S().grain)}}
+function draw(){if(!src)return;const d=new ImageData(new Uint8ClampedArray(src.data),src.width,src.height);if(!showOrig){const k=S().art/100,m=S().cloud/100,{artPx,skyPx}=redone||{},a=d.data;if(k&&artPx)for(let i=0;i<a.length;i++)a[i]+=(artPx[i]-a[i])*k;
+    if(m&&skyPx)for(let i=0;i<a.length;i++){const t=skyPx[0][i]+(skyPx[1][i]-skyPx[0][i])*k;a[i]+=(t-a[i])*m}paint(d.data,bake(S().look,S()))}
+  vx.putImageData(d,0,0);if(!showOrig){bloom(vx,src.width,src.height,S().glow);grain(vx,src.width,src.height,S().grain)}place()}
 // The drawing and the sky take a second or two each, so they are made once per photo and only when a look needs them.
-function redraw(){if(queued||!src)return;queued=true;redone??={};const{art,cloud,look,time}=S(),r=redone,style=drawStyle(look);
-  const key=()=>{const kind=skyKind(look,r.model,time);return r.model||kind==='night'?kind+' '+style:''}; // the painted sky this look needs; empty when there is none to paint
-  const artOld=(art||cloud)&&r.style!==style,skyOld=cloud&&(!('model'in r)||r.key!==key());
+// redone keeps them (sky, art) for the zoomed view and for saving, and keeps the whole preview drawn (artPx) and with its sky (skyPx) so that sliders answer at once.
+function redraw(){if(queued||!src)return;queued=true;const r=redone??={},s=S(),style=drawStyle(s.look);
+  const key=()=>{const kind=skyKind(s.look,r.sky,s.time);return r.sky||kind==='night'?kind+' '+style:''}; // the painted sky this look needs; empty when there is none to paint
+  const artOld=(s.art||s.cloud)&&r.pxStyle!==style,skyOld=s.cloud&&(!('sky'in r)||r.key!==key());
   if(showOrig||!artOld&&!skyOld)return requestAnimationFrame(()=>{queued=false;draw()});
-  tip(skyOld?'하늘과 구름을 그리는 중이에요.':'그림체로 바꾸는 중이에요.');setTimeout(()=>{queued=false;if(redone!==r)return redraw();const{width:w,height:h,data:o}=src;
-    if(!('model'in r))r.model=skyModel(src,photos[cur].facts);
-    if(r.style!==style){r.style=style;r.key=null;r.art=new Uint8ClampedArray(o);applyDrawing(r.art,w,h,0,h,drawing(src,r.model,style),100)}
-    if(cloud&&r.key!==key()){r.key=key();r.sky=r.key?[new Uint8ClampedArray(o),new Uint8ClampedArray(r.art)]:null;if(r.sky)for(const d of r.sky)applySky(d,o,w,h,0,h,r.model,100,r.key.split(' ')[0],style==='paint')}
-    tip('');if(cloud&&!r.model)say('이 사진에서는 하늘을 찾지 못해 구름은 그리지 않았어요.');redraw()},50)} // once more: the settings may have changed meanwhile
+  tip(skyOld?'하늘과 구름을 그리는 중이에요.':'그림체로 바꾸는 중이에요.');setTimeout(()=>{queued=false;if(redone!==r)return redraw();const{width:w,height:h,data:o}=src,P=prepare(src,{...s,art:100,glow:0},shown.p.facts,r); // finds the sky and makes the drawing, or takes them from r
+    if(r.pxStyle!==style){r.pxStyle=style;r.key=null;r.artPx=new Uint8ClampedArray(o);applyDrawing(r.artPx,w,h,0,h,P.art,100)}
+    if(s.cloud&&r.key!==key()){r.key=key();r.skyPx=r.key?[new Uint8ClampedArray(o),new Uint8ClampedArray(r.artPx)]:null;if(r.skyPx)for(const d of r.skyPx)applySky(d,o,w,h,0,h,r.sky,100,r.key.split(' ')[0],style==='paint')}
+    tip('');if(s.cloud&&!r.sky)say('이 사진에서는 하늘을 찾지 못해 구름은 그리지 않았어요.');redraw()},50)} // once more: the settings may have changed meanwhile
 function chips(){if(!small)return;[...$('looks').children].forEach((b,i)=>{if(LOOKS[i].g!==group||made[i])return;made[i]=1;const d=new ImageData(new Uint8ClampedArray(small.data),96,96);paint(d.data,bake(i,BASE));b.firstChild.getContext('2d').putImageData(d,0,0)})}
 async function open(i){cur=i;$('out').hidden=true;const p=photos[i],img=await load(p.url);if(cur!==i)return;
-  const c=fit(img,1200);src=pixels(c);redone=null;view.width=c.width;view.height=c.height;
+  const c=fit(img,1200);src=pixels(c);redone=null;shown={p,img};view.width=c.width;view.height=c.height;zoom.k=1;place();
   const q=document.createElement('canvas');q.width=q.height=96;const m=Math.min(c.width,c.height);q.getContext('2d',{willReadFrequently:true}).drawImage(c,(c.width-m)/2,(c.height-m)/2,m,m,0,0,96,96);small=pixels(q);made={};tab(LOOKS[S().look].g);
   sync();vx.putImageData(src,0,0);redraw();chips()}
 function change(o){const s={...S(),...o};if(photos[cur])photos[cur].set=s;start=s;try{localStorage.setItem('teal-film',JSON.stringify(s))}catch(e){}fold();say('');sync();redraw()}
@@ -199,7 +203,8 @@ function link(blob,name){const a=document.createElement('a'),u=URL.createObjectU
 const NAMES=['day','sunset','snow','night','food','anime-sky','anime-dusk','anime-soft','fuji-chrome','fuji-neg','portra','canon','digicam','leica','leica-mono','disposable','sakura','fresh-green','summer','autumn','cold-snow'];
 const fileName=i=>'photo-tone-'+String(i+1).padStart(2,'0')+'-'+(NAMES[photos[i].set.look]||'look')+'.jpg';
 let stop=false;const STOP=new Error('stop');
-async function render(i,step){const img=await load(photos[i].url);return renderFull(img,fit(img,1200),photos[i].set,photos[i].tiff,photos[i].facts,f=>{if(stop)throw STOP;step(f)})}
+async function render(i,step){const p=photos[i],img=await load(p.url),open=shown&&shown.p===p; // for the open photo the sky and the drawing are ready
+  return renderFull(img,open?src:pixels(fit(img,1200)),p.set,p.tiff,p.facts,f=>{if(stop)throw STOP;step(f)},open?redone??={}:{})}
 const mark=i=>{photos[i].saved=JSON.stringify(photos[i].set)};
 // Runs a save: locks the controls, shows progress and turns every failure into a sentence.
 async function job(total,work){if(busy)return;busy=true;stop=false;fold();$('run').hidden=false;say('');const lock=v=>document.querySelectorAll('.act button,#sliders input,#looks button,#same,#auto,#undo,#when button,#file').forEach(b=>{b.disabled=v});lock(true);
@@ -232,6 +237,38 @@ $('each').addEventListener('click',()=>{const all=photos.map((p,i)=>i),rest=all.
       say(n+'장을 저장 창으로 보냈어요.')}
     catch(e){if(n&&(e===STOP||e?.code==='declined'))say(n+'장까지 저장하고 멈췄어요. 다시 누르면 남은 사진부터 이어져요.');else throw e}})});
 $('stop').addEventListener('click',()=>{stop=true});
+
+// ---- Zoom ----
+// The button lets the picture fill the screen. Pinch, double tap or the wheel zooms; a drag moves. The preview is stretched at once and, when the fingers rest,
+// the part in view is drawn again from the full-size photo, the same way the saved file is made.
+const zoom={k:1,x:0,y:0},touch=new Map(),sharp=$('sharp');let settle=0,tapped=null,big=false; // x, y: how far the picture is moved, in screen points
+const fitted=()=>{const a=view.width/view.height,w=Math.min(st.clientWidth,st.clientHeight*a);return[w,w/a]}; // size of the whole picture on screen when not zoomed
+const most=()=>Math.max(4,shown?2*shown.img.naturalWidth/(fitted()[0]*(devicePixelRatio||1)):4); // up to two screen pixels for each pixel of the photo
+function place(){const[fw,fh]=fitted(),mx=Math.max(0,(fw*zoom.k-st.clientWidth)/2),my=Math.max(0,(fh*zoom.k-st.clientHeight)/2),on=zoom.k>1;zoom.x=Math.max(-mx,Math.min(mx,zoom.x));zoom.y=Math.max(-my,Math.min(my,zoom.y));
+  view.style.transform=on?`translate(${zoom.x}px,${zoom.y}px) scale(${zoom.k})`:'';st.style.touchAction=on?'none':'';st.style.cursor=on?'grab':'';$('zoom').setAttribute('aria-pressed',String(big));$('zoom').textContent=big?'닫기':'크게 보기';
+  sharp.hidden=true;clearTimeout(settle);if(on)settle=setTimeout(sharpen,250)}
+// Zooms to k while the spot (px,py) of the stage, measured from its middle, stays in place; then moves by (dx,dy).
+function zoomTo(k,px=0,py=0,dx=0,dy=0){k=Math.max(1,Math.min(most(),k));const f=k/zoom.k;zoom.x=px-(px-zoom.x)*f+dx;zoom.y=py-(py-zoom.y)*f+dy;zoom.k=k;place()}
+function sharpen(){if(zoom.k<=1||!shown||busy)return;const{p,img}=shown,sw=st.clientWidth,sh=st.clientHeight,[fw,fh]=fitted(),dw=fw*zoom.k,dh=fh*zoom.k,ix=(sw-dw)/2+zoom.x,iy=(sh-dh)/2+zoom.y; // ix, iy: the picture's corner on the stage
+  const x0=Math.max(0,ix),y0=Math.max(0,iy),x1=Math.min(sw,ix+dw),y1=Math.min(sh,iy+dh),dpr=Math.min(devicePixelRatio||1,Math.sqrt(3e6/(sw*sh))),cols=Math.round((x1-x0)*dpr),rows=Math.round((y1-y0)*dpr);if(cols<1||rows<1)return;
+  const W=dw*dpr,H=dh*dpr,left=(x0-ix)*dpr,top=(y0-iy)*dpr,f=img.naturalWidth/W; // the whole picture in screen pixels, where the part in view begins, photo pixels per screen pixel
+  sharp.width=cols;sharp.height=rows;const x=sharp.getContext('2d',{willReadFrequently:true});x.drawImage(img,left*f,top*f,cols*f,rows*f,0,0,cols,rows);
+  if(!showOrig){const P=prepare(src,p.set,p.facts,redone??={});finish(x,W,H,left,top,cols,rows,P,effectsOf(P,W,H))}
+  Object.assign(sharp.style,{left:x0+'px',top:y0+'px',width:x1-x0+'px',height:y1-y0+'px'});sharp.hidden=false}
+const spot=(x,y)=>{const r=st.getBoundingClientRect();return[x-r.left-r.width/2,y-r.top-r.height/2]};
+st.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;touch.set(e.pointerId,{x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,t:e.timeStamp});if(zoom.k>1)st.setPointerCapture(e.pointerId)});
+st.addEventListener('pointermove',e=>{const p=touch.get(e.pointerId);if(!p)return;const[ox,oy]=spot(p.x,p.y),[nx,ny]=spot(e.clientX,e.clientY);p.x=e.clientX;p.y=e.clientY;
+  if(touch.size===2){const q=[...touch.values()].find(v=>v!==p),[qx,qy]=spot(q.x,q.y);zoomTo(zoom.k*Math.hypot(nx-qx,ny-qy)/Math.max(1,Math.hypot(ox-qx,oy-qy)),(ox+qx)/2,(oy+qy)/2,(nx-ox)/2,(ny-oy)/2)}
+  else if(zoom.k>1)zoomTo(zoom.k,0,0,nx-ox,ny-oy)});
+const lift=e=>{const p=touch.get(e.pointerId);if(!p)return;touch.delete(e.pointerId);if(e.type!=='pointerup'||e.timeStamp-p.t>300||Math.hypot(e.clientX-p.x0,e.clientY-p.y0)>10)return; // not a tap
+  if(tapped&&e.timeStamp-tapped.t<350&&Math.hypot(e.clientX-tapped.x,e.clientY-tapped.y)<30){tapped=null;zoom.k>1?zoomTo(1):zoomTo(3,...spot(e.clientX,e.clientY))}else tapped={t:e.timeStamp,x:e.clientX,y:e.clientY}};
+st.addEventListener('pointerup',lift);st.addEventListener('pointercancel',lift);
+st.addEventListener('wheel',e=>{if(!e.ctrlKey&&zoom.k<=1&&!big)return;e.preventDefault();zoomTo(zoom.k*Math.exp(-e.deltaY*(e.ctrlKey?.01:.002)),...spot(e.clientX,e.clientY))},{passive:false});
+const enlarge=v=>{big=v;st.classList.toggle('big',v);zoom.k=1;place()};
+$('zoom').addEventListener('click',()=>enlarge(!big));
+addEventListener('keydown',e=>{if(e.key==='Escape'&&big)enlarge(false)});
+$('here').addEventListener('click',()=>{enlarge(false);$('save').click()}); // back to the page, where the progress and the save window show
+addEventListener('resize',place);
 
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({set:start}));const kept=full(hot?.data?.set);if(valid(kept))start=kept;
 photos=[{url:'sample.jpg',tiff:null,facts:photoFacts(null),set:{...start},sample:true}];tab(LOOKS[start.look].g);sync();

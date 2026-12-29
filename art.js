@@ -28,15 +28,16 @@ const STEPS=Float32Array.from({length:256},(_,v)=>{const t=v/255*7,i=Math.floor(
 let paper=null;
 function paperAt(x,y){if(!paper){let s=11;paper=boxMean(mapOf(65536,()=>(s=s*16807%2147483647)/2147483647),256,256,1).map(v=>cl(.5+(v-.5)*3))}
   const a=Math.floor(x),b=Math.floor(y),t=x-a,v=y-b,x0=a&255,x1=a+1&255,y0=(b&255)<<8,y1=(b+1&255)<<8;return(paper[y0|x0]*(1-t)+paper[y0|x1]*t)*(1-v)+(paper[y1|x0]*(1-t)+paper[y1|x1]*t)*v}
-// d: RGBA of `rows` lines that start at line `top` of the W x H picture
-function applyDrawing(d,W,H,top,rows,m,amount){if(!amount)return;const k=Math.min(1,amount/100),{w,h,A:[A0,A1,A2],B:[B0,B1,B2],line,keep,fine}=m,ps=1100/Math.max(W,H),X0=new Int32Array(W),X1=new Int32Array(W),TX=new Float32Array(W);
-  for(let x=0;x<W;x++){const p=Math.max(0,Math.min(w-1,(x+.5)*w/W-.5));X0[x]=p|0;X1[x]=Math.min(w-1,X0[x]+1);TX[x]=p-X0[x]}
+// d: RGBA of `rows` lines that start at line `top` of the W x H picture; with left and cols, only `cols` columns from column `left`.
+// W and H need not be whole numbers: a zoomed view is one part of a larger picture.
+function applyDrawing(d,W,H,top,rows,m,amount,left=0,cols=W){if(!amount)return;const k=Math.min(1,amount/100),{w,h,A:[A0,A1,A2],B:[B0,B1,B2],line,keep,fine}=m,ps=1100/Math.max(W,H),X0=new Int32Array(cols),X1=new Int32Array(cols),TX=new Float32Array(cols);
+  for(let x=0;x<cols;x++){const p=Math.max(0,Math.min(w-1,(left+x+.5)*w/W-.5));X0[x]=p|0;X1[x]=Math.min(w-1,X0[x]+1);TX[x]=p-X0[x]}
   let a,b,c,e,wa,wb,wc,we;const q=M=>M[a]*wa+M[b]*wb+M[c]*wc+M[e]*we;
   for(let y=0,i=0;y<rows;y++){const p=Math.max(0,Math.min(h-1,(top+y+.5)*h/H-.5)),y0=p|0,ty=p-y0,r0=y0*w,r1=Math.min(h-1,y0+1)*w;
-    for(let x=0;x<W;x++,i+=4){const t=TX[x];a=r0+X0[x];b=r0+X1[x];c=r1+X0[x];e=r1+X1[x];wa=(1-t)*(1-ty);wb=t*(1-ty);wc=(1-t)*ty;we=t*ty;
+    for(let x=0;x<cols;x++,i+=4){const t=TX[x];a=r0+X0[x];b=r0+X1[x];c=r1+X0[x];e=r1+X1[x];wa=(1-t)*(1-ty);wb=t*(1-ty);wc=(1-t)*ty;we=t*ty;
       const l=.299*d[i]+.587*d[i+1]+.114*d[i+2];let r=q(A0)*l+q(B0),g=q(A1)*l+q(B1),u=q(A2)*l+q(B2);
       const dt=l-(.299*r+.587*g+.114*u),v=Math.abs(dt);
       if(fine){const s=v/(v+5)*1.15*dt;r+=s;g+=s;u+=s} // every real detail stays, a little crisper; only the faintest texture is cleaned away
       else{if(v>16){const s=(v-16)/(v-4)*q(keep);r+=(d[i]-r)*s;g+=(d[i+1]-g)*s;u+=(d[i+2]-u)*s}r+=(250-r)*.1;g+=(241-g)*.1;u+=(224-u)*.1} // pastel, as in warm afternoon light
-      const z=.299*r+.587*g+.114*u,f=fine?1-.45*q(line):(z+(STEPS[z<0?0:z>255?255:z|0]-z)*.5+4)/(z+4)*(1-.6*q(line))*(.96+.08*paperAt((x+.5)*ps,(top+y+.5)*ps)),n=z*f,sat=fine?1.3:1.1; // shading steps, outlines, paper grain, and more colour
+      const z=.299*r+.587*g+.114*u,f=fine?1-.45*q(line):(z+(STEPS[z<0?0:z>255?255:z|0]-z)*.5+4)/(z+4)*(1-.6*q(line))*(.96+.08*paperAt((left+x+.5)*ps,(top+y+.5)*ps)),n=z*f,sat=fine?1.3:1.1; // shading steps, outlines, paper grain, and more colour
       d[i]+=(n+(r*f-n)*sat-d[i])*k;d[i+1]+=(n+(g*f-n)*sat-d[i+1])*k;d[i+2]+=(n+(u*f-n)*sat-d[i+2])*k}}}
