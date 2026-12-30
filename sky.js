@@ -7,7 +7,6 @@ const SKIES={ // colours before the look is applied: top, middle and horizon of 
 // Gentler colours for the painted style: a lighter sky and clouds with less shade.
 const softSky=C=>({sky:C.sky.map(c=>c.map(v=>v+(255-v)*.16)),cloud:C.cloud.map(c=>c.map((v,j)=>v+(C.cloud[3][j]-v)*.3)),haze:C.haze});
 const ramp=(stops,t)=>{t=cl(t)*(stops.length-1);const i=Math.min(stops.length-2,t|0),f=t-i;return[0,1,2].map(j=>stops[i][j]+(stops[i+1][j]-stops[i][j])*f)};
-const ease=(a,b,x)=>{const t=cl((x-a)/(b-a));return t*t*(3-2*t)};
 function noise(seed){const P=new Float32Array(65536);let r=seed*7919%2147483646+1;for(let i=0;i<P.length;i++)P[i]=(r=r*16807%2147483647)/2147483647;const at=(x,y)=>P[((y&255)<<8)|(x&255)];
   const one=(x,y)=>{const a=Math.floor(x),b=Math.floor(y),u=ease(0,1,x-a),v=ease(0,1,y-b);return(at(a,b)*(1-u)+at(a+1,b)*u)*(1-v)+(at(a,b+1)*(1-u)+at(a+1,b+1)*u)*v};
   return(x,y,n=4)=>{let s=0,k=.5;for(let i=0;i<n;i++){s+=one(x,y)*k;x=x*2.03+17;y=y*2.03+31;k/=2}return s/(1-Math.pow(.5,n))}}
@@ -30,6 +29,9 @@ function findSky(px){const W=px.width,H=px.height,k=Math.min(1,360/Math.max(W,H)
     let deep=0;for(let i=0;i<n;i++)if(R[i])deep=Math.max(deep,(i/w|0)/h);fit=(y=>co.map(p=>{const t=Math.min(y/h,deep+.03);return p[0]+p[1]*t+p[2]*t*t}));fit.co=co;fit.deep=deep;R=grow((i,y)=>v[i]<90&&far(i,y)<34)}
   const blue=R.reduce((s,r)=>s+r,0),white=(i,y)=>{const f=fit(y),M=Math.max(c[0][i],c[1][i],c[2][i]),s=1-Math.min(c[0][i],c[1][i],c[2][i])/M,fm=Math.max(...f),fs=1-Math.min(...f)/fm;return rough[i]<2.6&&v[i]<160&&s<fs-.06&&Y[i]>.299*f[0]+.587*f[1]+.114*f[2]-34&&c[2][i]>=c[0][i]-14};
   const withClouds=grow((i,y)=>R[i]||white(i,y),48);
+  // A white heap that reaches well below the lowest blue stands on the ground: snow-covered trees, a wall. Clouds end where the sky ends.
+  {const lab=new Int32Array(n),low=[0];for(let i=0;i<n;i++)if(withClouds[i]&&!R[i]&&!lab[i]){const k=low.length,q=[i];let m=0;lab[i]=k;while(q.length){const j=q.pop(),x=j%w,y=j/w|0;if(y>m)m=y;for(const[a,b]of[[x-1,y],[x+1,y],[x,y-1],[x,y+1]])if(a>=0&&a<w&&b>=0&&b<h){const t=b*w+a;if(withClouds[t]&&!R[t]&&!lab[t]){lab[t]=k;q.push(t)}}}low.push(m/h)}
+    for(let i=0;i<n;i++)if(lab[i]&&low[lab[i]]>fit.deep+.05)withClouds[i]=0}
   // Snow or water can match the sky: nothing below the lowest point where the sky meets something else counts as sky.
   // A blue sky may be a small part of the top edge. A grey or warm one is easy to mix up with a wall or a blurred background, so it must fill most of that edge.
   let edge=0;for(let x=0;x<w;x++)edge+=withClouds[x+w]?1:0;if(edge<w*(base[2]>=base[0]+12&&base[2]>=base[1]+8?.25:.7))return null;const ends=[];for(let x=0;x<w;x++){let y=0,last=0,gap=0;for(;y<h&&gap<h*.03;y++)if(withClouds[y*w+x]){last=y;gap=0}else gap++;if(last>h*.05&&last<h*.94)ends.push(last/h)}
@@ -83,13 +85,14 @@ function planClouds(s,W,H,seed,round){const u=Math.max(W,H),fx=W/u,fy=H/u;let r=
     put(bestX+side*fx*.42,floor*1.03,.3*size,floor*(.34+.12*rand()),.7,1);
     for(let i=0;i<2;i++){const y=floor*(.2+.24*i+.08*rand());put(fx*(i?.78:.2)+(rand()-.5)*.2,y,(.16+.08*rand())*size,.05*size,.35,.95)}}
   return{seed,clouds,light:v,floor}}
+const seedOf=px=>1+(px.data[4001]*31+px.data[90001%px.data.length]*7+px.width)%97; // a number that stays the same for a photo: its clouds and snowflakes come out the same every time
 // px: ImageData of the photo at up to 1200 px. Returns null when there is no sky worth painting.
 // facts: from photoFacts(); a dim photo taken in daytime is indoors.
 function skyModel(px,facts){if(facts&&facts.light!==null&&facts.light<7&&facts.sun>2)return null;const s=findSky(px);if(!s)return null;const n=s.w*s.h,k=Math.max(1,Math.round(s.w/70)),R=Float32Array.from(s.region);s.lum=new Float32Array(n);
   for(let i=0;i<n;i++){const x=Math.min(px.width-1,Math.round((i%s.w+.5)/s.w*px.width)),y=Math.min(px.height-1,Math.round(((i/s.w|0)+.5)/s.h*px.height)),j=(y*px.width+x)*4;s.lum[i]=.299*px.data[j]+.587*px.data[j+1]+.114*px.data[j+2]}
   const near=boxMean(R,s.w,s.h,k),inner=boxMean(R,s.w,s.h,1);s.gate=mapOf(n,i=>cl(near[i]*4));s.inner=mapOf(n,i=>ease(.55,.95,inner[i]));
   const L=[];for(let i=0;i<n;i++)if(s.region[i])L.push(s.lum[i]);L.sort((a,b)=>a-b);s.low=L[L.length*.1|0];s.high=Math.max(s.low+40,L[L.length*.97|0]);s.own=s.clouds>.14&&s.clouds<.8;s.grey=(f=>1-Math.min(...f)/Math.max(...f)<.17)(s.fit(s.deep*.4));
-  {const f=s.fit(s.deep*.5);s.warm=f[0]>f[2]+12}{const seed=1+(px.data[4001]*31+px.data[90001%px.data.length]*7+px.width)%97;s.plan=planClouds(s,px.width,px.height,seed,false);s.round=planClouds(s,px.width,px.height,seed,true)}s.layers=new Map();s.lw=px.width;s.lh=px.height;return s} // the clouds are painted once, at the size the sky was found at
+  {const f=s.fit(s.deep*.5);s.warm=f[0]>f[2]+12}{const seed=seedOf(px);s.plan=planClouds(s,px.width,px.height,seed,false);s.round=planClouds(s,px.width,px.height,seed,true)}s.layers=new Map();s.lw=px.width;s.lh=px.height;return s} // the clouds are painted once, at the size the sky was found at
 // time: 1 day, 2 dusk, 3 night; 0 goes by the look and by whether the photo already has a sunset sky.
 const skyKind=(look,s,time)=>['','day','dusk','night'][time]||(s&&s.warm||/황혼/.test(LOOKS[look].name)?'dusk':'day');
 // Day for night: darker and bluer; the brightest spots stay, as lamps.

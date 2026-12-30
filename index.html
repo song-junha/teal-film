@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>색감 사진관</title>
-<meta name="claude:search" content="A phone-friendly photo colour tool: pick photos, choose one of twenty-one looks in four groups (situations, anime-style, film and camera, seasons) or let it pick one for each photo, apply a look to all, adjust strength, sky, brightness, warmth, a drawn look, painted day, dusk or night skies with clouds, glow and grain, compare with the original, view it large and zoom in to check details, and save at full size with the date and place kept. Photos stay in the browser. Dark neutral darkroom look with cream text and teal accents. Also called a photo filter, preset or LUT app.">
+<meta name="claude:search" content="A phone-friendly photo colour tool: pick photos, choose one of twenty-one looks in four groups (situations, anime-style, film and camera, seasons) or let it pick one for each photo, apply a look to all, adjust strength, sky, brightness, warmth, a drawn look, painted day, dusk or night skies with clouds, sunbeams, falling snow, glow and grain, compare with the original, view it large and zoom in, and save at full size with the date and place kept. Photos stay in the browser. Dark neutral darkroom look with cream text and teal accents. Also called a photo filter, preset or LUT app.">
 <meta name="theme-color" content="#262827">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="색감 사진관">
@@ -96,18 +96,19 @@ input[type=range]{width:100%;height:44px;margin:0;background:none;accent-color:v
 <script src="engine.js"></script>
 <script src="art.js"></script>
 <script src="sky.js"></script>
+<script src="light.js"></script>
 <script src="pick.js"></script>
 <script src="save.js"></script>
 <script>
 {
-const $=i=>document.getElementById(i),BASE={look:0,amount:100,sky:0,light:0,warm:0,art:0,cloud:0,glow:0,grain:0,time:0},GROUPS=['상황별','애니','필름·카메라','계절'];
-const SL=[['amount','세기',0,100,1],['sky','하늘 청록',-50,50,1],['light','밝기',-1,1,.05],['warm','따뜻함',-30,30,1],['art','그림체',0,100,1],['cloud','구름',0,100,1],['glow','빛 번짐',0,100,1],['grain','필름 입자',0,100,1]];
+const $=i=>document.getElementById(i),BASE={look:0,amount:100,sky:0,light:0,warm:0,art:0,cloud:0,ray:0,snow:0,glow:0,grain:0,time:0},GROUPS=['상황별','애니','필름·카메라','계절'];
+const SL=[['amount','세기',0,100,1],['sky','하늘 청록',-50,50,1],['light','밝기',-1,1,.05],['warm','따뜻함',-30,30,1],['art','그림체',0,100,1],['cloud','구름',0,100,1],['ray','햇살',0,100,1],['snow','내리는 눈',0,100,1],['glow','빛 번짐',0,100,1],['grain','필름 입자',0,100,1]];
 let group=0,made={};
-const extras=i=>({art:LOOKS[i].art??(LOOKS[i].g===1?100:0),cloud:LOOKS[i].cloud??(LOOKS[i].g===1?100:0),glow:LOOKS[i].glow||0,grain:LOOKS[i].grain||0}); // anime looks are drawn and get a painted sky
+const extras=i=>({art:LOOKS[i].art??(LOOKS[i].g===1?100:0),cloud:LOOKS[i].cloud??(LOOKS[i].g===1?100:0),ray:LOOKS[i].ray??(LOOKS[i].g===1&&drawStyle(i)==='fine'?50:0),glow:LOOKS[i].glow||0,grain:LOOKS[i].grain||0}); // anime looks are drawn and get a painted sky; the detailed ones also get sunlight. Falling snow belongs to the photo, not to the look, so choosing a look leaves it alone
 let photos=[],cur=-1,showOrig=false,src=null,small=null,busy=false,queued=false,last=null;
 try{last=JSON.parse(localStorage.getItem('teal-film')||'null')}catch(e){}
 const valid=s=>s&&Number.isInteger(s.look)&&LOOKS[s.look]&&SL.every(([k,,a,b])=>typeof s[k]==='number'&&s[k]>=a&&s[k]<=b);
-const full=s=>s&&typeof s==='object'?{...BASE,...(LOOKS[s.look]&&{art:extras(s.look).art,cloud:extras(s.look).cloud}),...s}:null; // settings saved before a slider existed still load
+const full=s=>s&&typeof s==='object'?{...BASE,...(LOOKS[s.look]&&{art:extras(s.look).art,cloud:extras(s.look).cloud,ray:extras(s.look).ray}),...s}:null; // settings saved before a slider existed still load
 last=full(last);let start=valid(last)?last:BASE;
 const S=()=>photos[cur]?.set||start,view=$('view'),vx=view.getContext('2d',{willReadFrequently:true});
 const say=t=>{$('msg').textContent=t},tip=t=>{$('tip').textContent=t;$('tip').hidden=!t},saved=p=>p.saved===JSON.stringify(p.set); // saved with exactly these settings
@@ -128,17 +129,19 @@ function sync(){const s=S();[...$('looks').children].forEach((b,i)=>b.setAttribu
   for(const[k]of SL){$('s-'+k).value=s[k];const v=s[k];$('o-'+k).textContent=k==='amount'?v+'%':(v>0?'+':'')+(k==='light'?v.toFixed(2).replace(/\.?0+$/,''):v)}
   $('when').hidden=!s.cloud;$('when').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===(s.time|0))));
   [...$('film').children].forEach((b,i)=>{b.setAttribute('aria-current',String(i===cur));b.toggleAttribute('data-saved',saved(photos[i]))})}
-function draw(){if(!src)return;const d=new ImageData(new Uint8ClampedArray(src.data),src.width,src.height);if(!showOrig){const k=S().art/100,m=S().cloud/100,{artPx,skyPx}=redone||{},a=d.data;if(k&&artPx)for(let i=0;i<a.length;i++)a[i]+=(artPx[i]-a[i])*k;
-    if(m&&skyPx)for(let i=0;i<a.length;i++){const t=skyPx[0][i]+(skyPx[1][i]-skyPx[0][i])*k;a[i]+=(t-a[i])*m}paint(d.data,bake(S().look,S()))}
+function draw(){if(!src)return;const d=new ImageData(new Uint8ClampedArray(src.data),src.width,src.height);if(!showOrig){const s=S(),k=s.art/100,m=s.cloud/100,{artPx,skyPx,light,sky}=redone||{},a=d.data,{width:w,height:h}=src;if(k&&artPx)for(let i=0;i<a.length;i++)a[i]+=(artPx[i]-a[i])*k;
+    if(m&&skyPx)for(let i=0;i<a.length;i++){const t=skyPx[0][i]+(skyPx[1][i]-skyPx[0][i])*k;a[i]+=(t-a[i])*m}
+    if(s.ray&&light){const kind=s.cloud?skyKind(s.look,sky,s.time):null;applyLight(a,w,h,0,0,w,h,light,s.ray,kind&&(sky||kind==='night')?kind:skyKind(s.look,sky,0))} // the same light and snow as lay() in save.js puts on the saved file
+    if(s.snow)applySnow(a,w,h,0,0,w,h,s.snow,seedOf(src));paint(d.data,bake(s.look,s))}
   vx.putImageData(d,0,0);if(!showOrig){bloom(vx,src.width,src.height,S().glow);grain(vx,src.width,src.height,S().grain)}place()}
 // The drawing and the sky take a second or two each, so they are made once per photo and only when a look needs them.
-// redone keeps them (sky, art) for the zoomed view and for saving, and keeps the whole preview drawn (artPx) and with its sky (skyPx) so that sliders answer at once.
+// redone keeps them (sky, art, light) for the zoomed view and for saving, and keeps the whole preview drawn (artPx) and with its sky (skyPx) so that sliders answer at once.
 function redraw(){if(queued||!src)return;queued=true;const r=redone??={},s=S(),style=drawStyle(s.look);
   const key=()=>{const kind=skyKind(s.look,r.sky,s.time);return r.sky||kind==='night'?kind+' '+style:''}; // the painted sky this look needs; empty when there is none to paint
-  const artOld=(s.art||s.cloud)&&r.pxStyle!==style,skyOld=s.cloud&&(!('sky'in r)||r.key!==key());
-  if(showOrig||!artOld&&!skyOld)return requestAnimationFrame(()=>{queued=false;draw()});
-  tip(skyOld?'하늘과 구름을 그리는 중이에요.':'그림체로 바꾸는 중이에요.');setTimeout(()=>{queued=false;if(redone!==r)return redraw();const{width:w,height:h,data:o}=src,P=prepare(src,{...s,art:100,glow:0},shown.p.facts,r); // finds the sky and makes the drawing, or takes them from r
-    if(r.pxStyle!==style){r.pxStyle=style;r.key=null;r.artPx=new Uint8ClampedArray(o);applyDrawing(r.artPx,w,h,0,h,P.art,100)}
+  const drawn=!!(s.art||s.cloud),artOld=drawn&&r.pxStyle!==style,skyOld=s.cloud&&(!('sky'in r)||r.key!==key()),lightOld=s.ray&&!('light'in r);
+  if(showOrig||!artOld&&!skyOld&&!lightOld)return requestAnimationFrame(()=>{queued=false;draw()});
+  tip(skyOld?'하늘과 구름을 그리는 중이에요.':artOld?'그림체로 바꾸는 중이에요.':'햇살을 그리는 중이에요.');setTimeout(()=>{queued=false;if(redone!==r)return redraw();const{width:w,height:h,data:o}=src,P=prepare(src,{...s,art:drawn?100:0,glow:0},shown.p.facts,r); // finds the sky and the light and makes the drawing, or takes them from r
+    if(drawn&&r.pxStyle!==style){r.pxStyle=style;r.key=null;r.artPx=new Uint8ClampedArray(o);applyDrawing(r.artPx,w,h,0,h,P.art,100)}
     if(s.cloud&&r.key!==key()){r.key=key();r.skyPx=r.key?[new Uint8ClampedArray(o),new Uint8ClampedArray(r.artPx)]:null;if(r.skyPx)for(const d of r.skyPx)applySky(d,o,w,h,0,h,r.sky,100,r.key.split(' ')[0],style==='paint')}
     tip('');if(s.cloud&&!r.sky)say('이 사진에서는 하늘을 찾지 못해 구름은 그리지 않았어요.');redraw()},50)} // once more: the settings may have changed meanwhile
 function chips(){if(!small)return;[...$('looks').children].forEach((b,i)=>{if(LOOKS[i].g!==group||made[i])return;made[i]=1;const d=new ImageData(new Uint8ClampedArray(small.data),96,96);paint(d.data,bake(i,BASE));b.firstChild.getContext('2d').putImageData(d,0,0)})}
