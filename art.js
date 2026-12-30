@@ -12,7 +12,7 @@ function brush(P,w,h,r){const n=w*h,Y=bright(P),m=P.map(c=>boxMean(c,w,h,r)),mY=
   for(const o of out)for(let i=0;i<n;i++)o[i]/=sum[i];return out}
 // Two ways to draw. 'fine': walls and roads become clean, even surfaces with crisp edges, shadows turn violet-blue and lit sides warm,
 // and strong details (letters, wires, window frames) stay (detailed film backgrounds).
-// 'paint': the picture becomes flat fills of soft colour with brown ink outlines on warm, grainy paper (hand-drawn illustration).
+// 'paint': a background painted in thick, clear colour: no outlines, cool shade and warm light in soft steps, the streaks of a brush, leaves in dabs; only people get a thin ink line.
 const drawStyle=look=>LOOKS[look].draw??(/신카이/.test(LOOKS[look].name)?'fine':'paint');
 // A channel at half size, and back.
 function half(c,w,h){const W=w>>1,H=h>>1,o=new Float32Array(W*H);for(let y=0;y<H;y++)for(let x=0,i=2*y*w;x<W;x++,i+=2)o[y*W+x]=(c[i]+c[i+1]+c[i+w]+c[i+w+1])/4;return o}
@@ -53,12 +53,15 @@ function drawing(px,sky,style='paint'){const{width:w,height:h,data:d}=px,n=w*h,u
   const keep=boxMean(mapOf(n,i=>{const t=cl((Math.hypot(xx[i]-yy[i],2*xy[i])/(xx[i]+yy[i]+40)-.3)/.4);return t*t*(3-2*t)}),w,h,1);
   // The picture is simplified at half size: quicker, and the strokes come out large enough to be seen on a phone.
   const small=w>7&&h>7,W=small?w>>1:w,H=small?h>>1:h,N=W*H,P0=small?full.map(c=>half(c,w,h)):full,part=parts(P0,W,H,R,sky),blend=(P,Q,m,k=1)=>P.map((c,j)=>mapOf(N,i=>c[i]+(Q[j][i]-c[i])*m[i]*k));let P=P0;
-  if(fine)for(let i=0;i<2;i++)P=clean(P,W,H,R(3),130); // first the grain goes, then a small brush turns soft edges into clear steps
-  for(const r of fine?[1,1]:[3,3,2])P=brush(P,W,H,R(r));
-  if(part.leaf&&!fine)P=blend(P,brush(P,W,H,R(5)),part.leaf,.85); // leaves and grass: larger heaps
+  for(let i=0;i<2;i++)P=clean(P,W,H,R(3),fine?130:220); // first the grain goes, then a small brush turns soft edges into clear steps; a slightly larger one for the painted style
+  for(const r of fine?[1,1]:[2,2])P=brush(P,W,H,R(r));
+  if(part.leaf&&!fine)P=blend(P,brush(P,W,H,R(4)),part.leaf,.8); // leaves and grass: larger heaps
   if(part.skin){let S=P0;for(let i=0;i<2;i++)S=clean(S,W,H,R(4),260);P=blend(P,S,part.skin)} // skin: pores and small lines go, the shape of the face stays soft, and no brush runs over the eyes
   const up=m=>m&&(small?twice(m,W,H,w,h):m),skin=up(part.skin),snow=up(part.snow),leaf=up(part.leaf);if(small)P=P.map(c=>twice(c,W,H,w,h));
-  const Z=bright(P),near=boxMean(Z,w,h,R(1)),far=boxMean(boxMean(Z,w,h,R(4)),w,h,R(2));let line=mapOf(n,i=>cl((far[i]-near[i]-3)/(fine?24:11))); // outlines: darker than their surroundings; inked ones are harder
+  const Z=bright(P);let line; // outlines: darker than their surroundings
+  if(fine){const near=boxMean(Z,w,h,R(1)),far=boxMean(boxMean(Z,w,h,R(4)),w,h,R(2));line=mapOf(n,i=>cl((far[i]-near[i]-3)/24))}
+  else if(skin){const far=boxMean(Z,w,h,R(3)),who=boxMean(skin,w,h,R(7));line=mapOf(n,i=>cl((far[i]-Z[i]-4)/10)*ease(.04,.3,who[i]))} // painted backgrounds have no outlines; only people are inked, with a thin line
+  else line=new Float32Array(n);
   if(sky)for(let i=0;i<n;i++)line[i]*=1-sky.region[Math.min(sky.h-1,(i/w|0)/h*sky.h|0)*sky.w+Math.min(sky.w-1,i%w/w*sky.w|0)];
   const[A,B]=follow(P,Y,w,h,R(2),60);
   // snow: the soft bumps, between the size of a footprint and of a drift; they are put back larger than life, or snow would be one flat white
@@ -67,7 +70,7 @@ function drawing(px,sky,style='paint'){const{width:w,height:h,data:d}=px,n=w*h,u
     const L=line,f=1/(46*u),g=1/(110*u),q=1/(14*u);stroke=strokes(xx,yy,xy,w,h,u);line=new Float32Array(n);
     for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){const X=Math.max(0,Math.min(w-1.001,x+(paperAt(x*f,y*f)-.5)*5*u)),T=Math.max(0,Math.min(h-1.001,y+(paperAt(x*f+91.3,y*f+47.7)-.5)*5*u)),x0=X|0,y0=T|0,tx=X-x0,ty=T-y0,j=y0*w+x0;
       line[i]=Math.min(1,((L[j]*(1-tx)+L[j+1]*tx)*(1-ty)+(L[j+w]*(1-tx)+L[j+w+1]*tx)*ty)*(.45+1.2*paperAt(x*f*.6+13.1,y*f*.6+29.9)));
-      const lf=leaf?leaf[i]:0,dab=lf?cl((paperAt(x*q+40.5,y*q+17.3)-.5)*3.2+.5)-.5:0,calm=(1-(snow?snow[i]:0))*(1-.8*(skin?skin[i]:0))*cl((250-Z[i])/90),m=1+(paperAt(x*g+3.7,y*g+8.1)-.5)*.07*calm+lf*.2*dab;stroke[i]*=.11*calm;
+      const lf=leaf?leaf[i]:0,dab=lf?cl((paperAt(x*q+40.5,y*q+17.3)-.5)*3.2+.5)-.5:0,calm=(1-(snow?snow[i]:0))*(1-.8*(skin?skin[i]:0))*cl((250-Z[i])/90),m=1+(paperAt(x*g+3.7,y*g+8.1)-.5)*.05*calm+lf*.22*dab;stroke[i]*=.13*calm;
       for(let c=0;c<3;c++){A[c][i]*=m;B[c][i]*=m}if(lf){B[0][i]+=lf*14*dab;B[2][i]-=lf*10*dab}}}
   return{w,h,A,B,line,keep,fine,skin,snow,relief,stroke}}
 const stepsOf=n=>Float32Array.from({length:256},(_,v)=>{const t=v/255*n,i=Math.floor(t),s=cl((t-i-.3)/.4);return(i+s*s*(3-2*s))/n*255}),STEPS=stepsOf(7),FLAT=stepsOf(5); // soft shading steps; fewer for flat fills
@@ -88,10 +91,11 @@ function applyDrawing(d,W,H,top,rows,m,amount,left=0,cols=W){if(!amount)return;c
       const dt=l-(.299*r+.587*g+.114*u),v=Math.abs(dt);
       if(fine){const s=(cl((v-8)/18)*(.45+.4*kp)*(1-sk)+cl((v-16)/26)*.92*sk)*dt;r+=s;g+=s;u+=s; // strong lines (letters, wires, window frames) come back most of the way, so they read but look painted; the grain of surfaces and loose clutter are gone. On a face only what is clearly darker or lighter comes back (eyes, brows, mouth), and that in full
         const z=.299*r+.587*g+.114*u,M=Math.max(r,g,u,1),grey=1-cl((M-Math.min(r,g,u))/M*2.2),sh=cl((140-z)/110)*(.3+.7*grey)*(1-.75*sk),li=cl((z-150)/90)**2*(1-sn)*(1-.5*sk);r=r*(1-.1*sh)+4*sh+14*li;g=g*(1-.05*sh)+6*sh+7*li;u=u*(1+.13*sh)+16*sh-9*li} // shadows turn violet-blue (grey ones most), lit sides warm
-      else{const s=cl((v-14+6*sk)/22)*((.2+.6*kp)*(1-sk)+.92*sk),tint=.13*(1-.85*sn);r+=(d[i]-r)*s;g+=(d[i+1]-g)*s;u+=(d[i+2]-u)*s;r+=(252-r)*tint;g+=(240-g)*tint;u+=(212-u)*tint} // strong lines come back most of the way; everything but snow takes the warm tint of the paper
+      else{const s=cl((v-14+6*sk)/22)*((.2+.6*kp)*(1-sk)+.92*sk);r+=(d[i]-r)*s;g+=(d[i+1]-g)*s;u+=(d[i+2]-u)*s; // strong lines come back most of the way
+        const z=.299*r+.587*g+.114*u,sh=cl((135-z)/100)*(1-.8*sk)*(1-sn),li=cl((z-150)/90)**2*(1-sn)*(1-.5*sk),leafy=cl((g-Math.max(r,u))/30);r=r*(1-.09*sh)+9*li+10*leafy*li;g=g*(1-.02*sh)+4*li;u=u*(1+.1*sh)+10*sh-8*li+8*leafy*sh} // shade is cool and stays full of colour, light is warm; green turns yellow-green in the light and blue-green in the shade: thick paint, not a tinted sheet of paper
       if(sn){const z=.299*r+.587*g+.114*u,shade=cl((238-z)/85)*sn,sun=cl((z-230)/22)*sn;r+=3*sun-(fine?8:14)*shade;g-=(fine?3:5)*shade;u+=(fine?2:3)*shade-6*sun} // snow in the shade is blue, snow in the sun faintly warm
       const z=.299*r+.587*g+.114*u,zi=z<0?0:z>255?255:z|0;
       if(fine){const f=(z+(STEPS[zi]-z)*.3*(1-.6*sk)+4)/(z+4)*(1-.55*ln)*(1+.04*sk),n=z*f,st=1.3-Math.max(.4*sk,.3*sn);r=n+(r*f-n)*st;g=n+(g*f-n)*st;u=n+(u*f-n)*st} // gentle shading steps, darker edges, more colour; skin stays even and is not pushed towards orange, snow in the shade stays light
-      else{const f=(z+(FLAT[zi]-z)*.75*(1-.65*sk)+4)/(z+4)*(1+.09*(paperAt((left+x+.5)*ps,(top+y+.5)*ps)-.5)*cl((252-z)/110)*(1-.6*sk)*(1-.8*sn))*(1-.07*POOL[zi]*(1-sk))*(1+.03*sk)*(1+bristle),n=z*f,ink=ln*.8,st=1.12-.06*sk;
-        r=n+(r*f-n)*st;g=n+(g*f-n)*st;u=n+(u*f-n)*st;r+=(36+r*.14-r)*ink;g+=(26+g*.14-g)*ink;u+=(22+u*.14-u)*ink} // flat fills; the grain of the paper shows where there is paint, not on bare white; paint gathers at the rim of a fill; the bristles of the brush leave streaks; outlines in ink that takes a little of the colour under it
+      else{const t=Math.max(0,Math.min(255,128+(z-128)*1.1+Math.max(0,95-z)*.16)),ti=t|0,f=(t+(FLAT[ti]-t)*.38*(1-.65*sk)+4)/(z+4)*(1+.045*(paperAt((left+x+.5)*ps,(top+y+.5)*ps)-.5)*cl((252-z)/110)*(1-.6*sk)*(1-.8*sn))*(1-.04*POOL[ti]*(1-sk))*(1+.03*sk)*(1+bristle),n=z*f,ink=ln*.75,st=1.42-Math.max(.36*sk,.32*sn);
+        r=n+(r*f-n)*st;g=n+(g*f-n)*st;u=n+(u*f-n)*st;r+=(36+r*.14-r)*ink;g+=(26+g*.14-g)*ink;u+=(22+u*.14-u)*ink} // more contrast and colour, soft steps of shading; a little grain where there is paint; paint gathers faintly where one tone meets the next; the bristles of the brush leave streaks; people are outlined in ink that takes a little of the colour under it
       d[i]+=(r-d[i])*k;d[i+1]+=(g-d[i+1])*k;d[i+2]+=(u-d[i+2])*k}}}
