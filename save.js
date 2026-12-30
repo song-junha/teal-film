@@ -34,15 +34,15 @@ function rebuildExif(t,w,h){
       if(e.bytes.length>4){d.setUint32(o+8,p,le);out.set(e.bytes,p);p+=e.bytes.length+(e.bytes.length&1)}else out.set(e.bytes,o+8);o+=12}};
   write(main,8);write(exif,at1);if(gps.size)write(gps,at2);
   return out.length<65000?out:null}
-// What a photo's data says about where, when and in how much light it was taken. date and place: is it there at all.
-function photoFacts(t){const none={date:false,place:false,month:null,sun:null,light:null};if(!t)return none;
+// What a photo's data says about where, when and in how much light it was taken. date and place: is it there at all; flash: did it fire.
+function photoFacts(t){const none={date:false,place:false,month:null,sun:null,light:null,flash:false};if(!t)return none;
   const v=new DataView(t.buffer,t.byteOffset,t.byteLength),le=t[0]===0x49,main=readIfd(t,v,le,v.getUint32(4,le)),sub=k=>{const e=main.get(k);return e?readIfd(t,v,le,new DataView(e.bytes.buffer).getUint32(0,le)):new Map()};
   const e=sub(0x8769),g=sub(0x8825),text=x=>x?String.fromCharCode(...x.bytes).replace(/\0.*$/s,''):'',rat=(x,i=0)=>{if(!x||x.bytes.length<i*8+8)return NaN;const d=new DataView(x.bytes.buffer);return d.getUint32(i*8,le)/d.getUint32(i*8+4,le)};
-  const m=/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(text(e.get(0x9003))),date=!!m&&+m[1]>0,place=g.has(2)&&g.has(4);if(!date)return{...none,place};
+  const m=/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(text(e.get(0x9003))),date=!!m&&+m[1]>0,place=g.has(2)&&g.has(4),fl=e.get(0x9209),flash=!!fl&&fl.type===3&&!!(new DataView(fl.bytes.buffer).getUint16(0,le)&1);if(!date)return{...none,place,flash};
   const zone=/^([+-])(\d\d):(\d\d)/.exec(text(e.get(0x9011))),offset=zone?(zone[1]==='-'?-1:1)*(+zone[2]+zone[3]/60):-new Date(+m[1],m[2]-1,+m[3],+m[4]).getTimezoneOffset()/60;
   const deg=(k,ref,neg)=>(rat(g.get(k))+rat(g.get(k),1)/60+rat(g.get(k),2)/3600)*(text(g.get(ref))===neg?-1:1);let lat=place?deg(2,1,'S'):NaN,lon=place?deg(4,3,'W'):NaN;if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180)){lat=36;lon=offset*15-3} // no place: about right for the time zone
   const iso=e.get(0x8827),f=rat(e.get(0x829d)),sec=rat(e.get(0x829a)),speed=iso&&iso.type===3?new DataView(iso.bytes.buffer).getUint16(0,le):NaN,light=Math.log2(f*f/sec*100/speed);
-  return{date,place,month:+m[2],sun:sunHeight(Date.UTC(m[1],m[2]-1,m[3],m[4],m[5],m[6])-offset*36e5,lat,lon),light:Number.isFinite(light)?light:null}}
+  return{date,place,flash,month:+m[2],sun:sunHeight(Date.UTC(m[1],m[2]-1,m[3],m[4],m[5],m[6])-offset*36e5,lat,lon),light:Number.isFinite(light)?light:null}}
 // Height of the sun above the horizon in degrees (good to about half a degree).
 function sunHeight(ms,lat,lon){const R=Math.PI/180,d=(ms-946728e6)/864e5,g=(357.529+.98560028*d)*R,L=(280.459+.98564736*d+1.915*Math.sin(g)+.02*Math.sin(2*g))*R,tilt=23.439*R,ra=Math.atan2(Math.cos(tilt)*Math.sin(L),Math.cos(L)),dec=Math.asin(Math.sin(tilt)*Math.sin(L)),hour=(280.46062+360.98564737*d+lon)*R-ra;
   return Math.asin(Math.sin(lat*R)*Math.sin(dec)+Math.cos(lat*R)*Math.cos(dec)*Math.cos(hour))/R}
