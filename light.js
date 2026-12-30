@@ -53,6 +53,34 @@ function applyLight(d,W,H,left,top,cols,rows,m,amount,kind){if(!amount||!m)retur
     for(let y=y0;y<=y1;y++){const ay=Math.abs(y-Y);for(let x=x0;x<=x1;x++){const ax=Math.abs(x-X);if(ax>near&&ay>near)continue;
         const v=Math.max((1-ax/L)**2*Math.exp(-((ay/th)**2)),(1-ay/L)**2*Math.exp(-((ax/th)**2)))+.9*Math.exp(-(ax*ax+ay*ay)/(th*th*5));if(v>.01)add((y*cols+x)*4,c,Math.min(1,v*g.s*k*1.5))}}}}
 
+// ---- Lit windows at night ----
+// A window in a daytime photo is a small dark patch on something lighter, and there are several alike near each other (a house front).
+// Such patches are found on the small copy of the photo; most of them are lit, in warm light or in white.
+// It is a guess: a dark sign or a doorway among windows is lit too, and windows that mirror the sky are missed.
+function lampModel(px,sky){const{width:w,height:h,data:d}=px,n=w*h,u=Math.max(w,h),q=u/1200,R=r=>Math.max(1,Math.round(r*q)),Y=mapOf(n,i=>.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2]),near=boxMean(Y,w,h,R(1)),far=boxMean(boxMean(Y,w,h,R(24)),w,h,R(24));
+  const dark=mapOf(n,i=>{const j=i*4,g=d[j+1];return far[i]-near[i]>18&&far[i]>75&&!(g>d[j]+6&&g>d[j+2]+6)&&!(sky&&sky.region[Math.min(sky.h-1,(i/w|0)/h*sky.h|0)*sky.w+Math.min(sky.w-1,i%w/w*sky.w|0)])?1:0}); // darker than what is around it, on something light; not leaves, not the sky
+  // house fronts are made of straight lines that run one way; leaves, twigs and rock run every way
+  const gx=mapOf(n,i=>i%w&&i%w<w-1?Y[i+1]-Y[i-1]:0),gy=mapOf(n,i=>i>=w&&i<n-w?Y[i+w]-Y[i-w]:0),xx=boxMean(mapOf(n,i=>gx[i]*gx[i]),w,h,R(5)),yy=boxMean(mapOf(n,i=>gy[i]*gy[i]),w,h,R(5)),xy=boxMean(mapOf(n,i=>gx[i]*gy[i]),w,h,R(5)),straight=boxMean(mapOf(n,i=>Math.hypot(xx[i]-yy[i],2*xy[i])/(xx[i]+yy[i]+60)),w,h,R(6));
+  const solid=boxMean(dark,w,h,R(2)),lab=new Int32Array(n),found=[];let seed=sky?sky.plan.seed*131+7:977;const rnd=()=>(seed=seed*16807%2147483647)/2147483647; // thin lines (wires, twigs, railings) are not solid enough to count
+  for(let i=0;i<n;i++)if(dark[i]&&solid[i]>.55&&!lab[i]){const k=found.length+1,st=[i],all=[];lab[i]=k;let x0=w,x1=0,y0=h,y1=0,sr=0,sg=0,sb=0;
+    while(st.length){const j=st.pop(),x=j%w,y=j/w|0;all.push(j);sr+=d[j*4];sg+=d[j*4+1];sb+=d[j*4+2];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;for(const t of[j-w,j+w,x?j-1:-1,x<w-1?j+1:-1])if(t>=0&&t<n&&dark[t]&&solid[t]>.55&&!lab[t]){lab[t]=k;st.push(t)}}
+    // a pane may have a light spot in it (a reflection, a curtain): each row is taken from its first dark point to its last
+    const bw=x1-x0+1,bh=y1-y0+1,lo=new Int32Array(bh).fill(w),hi=new Int32Array(bh).fill(-1);for(const j of all){const x=j%w,y=(j/w|0)-y0;if(x<lo[y])lo[y]=x;if(x>hi[y])hi[y]=x}let a=0;for(let y=0;y<bh;y++)a+=hi[y]-lo[y]+1;
+    const cx=(x0+x1)>>1,cy=(y0+y1)>>1,edge=(straight[cy*w+x0]+straight[cy*w+x1]+straight[y0*w+cx]+straight[y1*w+cx])/4,M=Math.max(sr,sg,sb,1),vivid=1-Math.min(sr,sg,sb)/M>.5&&!(sb>=sg&&sb>=sr); // glass is dark and grey or blue, not a strong red or yellow
+    found.push({a,x:cx,y:cy,y0,bw,bh,lo,hi,ok:a>=40*q*q&&a<=6000*q*q&&bw<bh*3.2&&bh<bw*3.2&&a>bw*bh*.62&&cy<h*.88&&edge>.46&&!vivid,lit:false})} // the size and the squarish, filled shape of a window, among straight lines; nothing at the very bottom, where people and cars are
+  const good=sky?found.filter(f=>f.ok):[];for(const f of good){let col=0,row=0;let twin=false;for(const g of good)if(g!==f&&Math.hypot(g.x-f.x,g.y-f.y)<.36*u&&g.a>f.a*.45&&g.a<f.a*2.2){const dx=Math.abs(g.x-f.x)/f.bw,dy=Math.abs(g.y-f.y)/f.bh;if(dx<.45)col++;if(dy<.45)row++;if((dx<.3||dy<.3)&&Math.abs(g.bw-f.bw)<f.bw*.25&&Math.abs(g.bh-f.bh)<f.bh*.25)twin=true}f.lit=(col>=2||row>=2||col&&row||twin)&&rnd()<.75; // windows stand above or beside others of their size, or have a twin in line with them; without any sky in the picture it is not a view of houses
+    f.c=rnd()<.78?[255,206+30*rnd(),120+40*rnd()]:[236,240,255];f.v=.7+.3*rnd()}
+  const A=new Float32Array(n),C=[0,1,2].map(()=>new Float32Array(n));let count=0;
+  for(const f of found)if(f.lit){count++;for(let y=0;y<f.bh;y++)for(let x=f.lo[y],i=(f.y0+y)*w+x;x<=f.hi[y];x++,i++){const v=f.v*(1.04-.16*y/f.bh)*(.86+.14*paperAt(x/(7*q)+f.x,(f.y0+y)/(7*q)));A[i]=Math.min(1,v);for(let c=0;c<3;c++)C[c][i]=f.c[c]*Math.min(1,v)}} // brighter towards the top, and not quite even: a room, not a sticker
+  const layer=new Uint8ClampedArray(n*4),sa=boxMean(A,w,h,R(1)),sc=C.map(c=>boxMean(c,w,h,R(1))),halo=count?boxMean(boxMean(A,w,h,R(8)),w,h,R(8)):A;
+  for(let i=0;i<n;i++){const g=Math.min(.5,halo[i]*.9)*(1-sa[i]);layer[i*4]=sc[0][i]+255*g;layer[i*4+1]=sc[1][i]+196*g;layer[i*4+2]=sc[2][i]+120*g;layer[i*4+3]=(sa[i]+g)*255} // soft at the edges, with a warm glow on the wall around
+  return{w,h,layer,count}}
+// Puts the lit windows on a darkened picture; d as in applyLight, amount: 0..100.
+function applyLamps(d,W,H,left,top,cols,rows,m,amount){if(!amount||!m||!m.count)return;const k=amount/100,{w,h,layer:L}=m;
+  for(let y=0,i=0;y<rows;y++){const gy=Math.max(0,Math.min(h-1,(top+y+.5)*h/H-.5)),y0=gy|0,y1=Math.min(h-1,y0+1),ty=gy-y0;
+    for(let x=0;x<cols;x++,i+=4){const gx=Math.max(0,Math.min(w-1,(left+x+.5)*w/W-.5)),x0=gx|0,x1=Math.min(w-1,x0+1),tx=gx-x0,a=(y0*w+x0)*4,b=(y0*w+x1)*4,c=(y1*w+x0)*4,e=(y1*w+x1)*4,wa=(1-tx)*(1-ty),wb=tx*(1-ty),wc=(1-tx)*ty,we=tx*ty,al=(L[a+3]*wa+L[b+3]*wb+L[c+3]*wc+L[e+3]*we)/255;if(al<.004)continue;
+      for(let j=0;j<3;j++)d[i+j]+=(L[a+j]*wa+L[b+j]*wb+L[c+j]*wc+L[e+j]*we-d[i+j]*al)*k}}}
+
 // ---- Falling snow ----
 // Flakes at three distances: many small sharp ones far away, fewer and softer ones nearer, a few large blurred ones close to the lens.
 // The same flakes come back for the same photo (seed), so the preview, the zoomed view and the saved file agree. More snow shows more of the list.

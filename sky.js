@@ -52,9 +52,14 @@ function heap(rand,cx,base,width,height,lean,round){const out=[],add=(x,y,r,z,l)
 function paintClouds(plan,w,h,u,colors,opt){const n=w*h,Z=new Float32Array(n),NX=new Float32Array(n),NY=new Float32Array(n),NZ=new Float32Array(n),A=new Float32Array(n),R=f=>Math.max(1,Math.round(u*f)),nz=noise(plan.seed+5),dx=new Float32Array(n),dy=new Float32Array(n);
   const edge=opt.soft?.012:.026,wave=opt.soft?16:34;for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){const a=x/u*wave,b=y/u*wave;dx[i]=(nz(a,b,5)-.5)*edge*u;dy[i]=(nz(a+90,b+40,5)-.5)*edge*u} // uneven, hand-drawn edges
   const out=new Float32Array(n*4),[lx,ly,lz]=plan.light;
-  if(opt.stars){let s=plan.seed*9301+7;const rnd=()=>(s=s*16807%2147483647)/2147483647; // stars go in first, so clouds cover them
-    for(let k=Math.round(n/700);k>0;k--){const x=rnd()*w|0,y=rnd()*h|0,v=(36+219*rnd()**3)*(1-ease(plan.floor*.5,plan.floor*1.05,y/u)),warm=.8+.2*rnd();
-      for(const[a,b,f]of rnd()<.06?[[0,0,1],[1,0,.4],[-1,0,.4],[0,1,.4],[0,-1,.4]]:[[0,0,1]]){const X=x+a,Y=y+b;if(X<0||X>=w||Y<0||Y>=h)continue;const j=(Y*w+X)*4;out[j]+=v*f*warm;out[j+1]+=v*f*.92;out[j+2]+=v*f}}}
+  if(opt.stars){let s=plan.seed*9301+7;const rnd=()=>(s=s*16807%2147483647)/2147483647,q=u/1200,fade=y=>1-ease(plan.floor*.5,plan.floor*1.05,y/u); // stars go in first, so clouds cover them; they thin out towards the skyline
+    // the Milky Way: a band across the sky with a faint glow and many more stars
+    const turn=.35+.5*rnd(),bx=Math.cos(turn),by=Math.sin(turn),mx=w/u*(.3+.4*rnd()),my=plan.floor*.4,milky=(x,y)=>{const t=((x/u-mx)*by-(y/u-my)*bx)/.085;return Math.exp(-t*t)*(.45+.55*nz(x/u*7,y/u*7,4))};
+    for(let y=0,i=0;y<h;y++){const f=fade(y);for(let x=0;x<w;x++,i+=4){const b=milky(x,y)*f;out[i]+=34*b;out[i+1]+=40*b;out[i+2]+=66*b}}
+    for(let k=Math.round(n/260);k>0;k--){const x=rnd()*w,y=rnd()*h,big=rnd()<.05;if(rnd()>.3+.7*milky(x,y))continue; // small ones are large enough to be seen on a phone; a few big ones have four points
+      const r=(big?1.5+1.3*rnd():.55+.55*rnd())*q,v=(big?150+105*rnd():50+190*rnd()**2.2)*fade(y),c=rnd(),tint=c<.2?[1,.86,.7]:c<.55?[.82,.9,1]:[1,1,1],reach=Math.ceil(big?r*3.2:r+1);
+      for(let Y=Math.max(0,Math.floor(y-reach));Y<=Math.min(h-1,y+reach);Y++)for(let X=Math.max(0,Math.floor(x-reach));X<=Math.min(w-1,x+reach);X++){const dx=Math.abs(X+.5-x),dy=Math.abs(Y+.5-y),a=cl(r+.5-Math.hypot(dx,dy))+(big?.5*Math.max(cl(1-dx/(r*3.2))**2*cl(1.2-dy),cl(1-dy/(r*3.2))**2*cl(1.2-dx)):0);
+        if(a>0){const j=(Y*w+X)*4;out[j]+=v*a*tint[0];out[j+1]+=v*a*tint[1];out[j+2]+=v*a*tint[2]}}}}
   for(const cloud of opt.own?[]:plan.clouds){Z.fill(-1e9);A.fill(0);const soft=Math.max(1,u/800);
     for(const[X,Y,q,D]of cloud.balls){const cx=X*u,cy=Y*u,r=q*u,z0=D*u,p=r+.015*u+2,x0=Math.max(0,cx-p|0),x1=Math.min(w-1,cx+p|0),y0=Math.max(0,cy-p|0),y1=Math.min(h-1,cy+p|0);
       for(let y=y0;y<=y1;y++)for(let x=x0,i=y*w+x0;x<=x1;x++,i++){const a=x+dx[i]-cx,b=y+dy[i]-cy,d=r*r-a*a-b*b;if(d<=0)continue;const s=Math.sqrt(d),z=z0+s,e=Math.min(1,(r-Math.sqrt(a*a+b*b))/soft);if(e>A[i])A[i]=e;if(z>Z[i]){Z[i]=z;NX[i]=a/r;NY[i]=b/r;NZ[i]=s/r}}}

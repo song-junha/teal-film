@@ -142,7 +142,7 @@ function redraw(){if(queued||!src)return;queued=true;const r=redone??={},s=S(),s
   if(showOrig||!artOld&&!skyOld&&!lightOld)return requestAnimationFrame(()=>{queued=false;draw()});
   tip(skyOld?'하늘과 구름을 그리는 중이에요.':artOld?'그림체로 바꾸는 중이에요.':'햇살을 그리는 중이에요.');setTimeout(()=>{queued=false;if(redone!==r)return redraw();const{width:w,height:h,data:o}=src,P=prepare(src,{...s,art:drawn?100:0,glow:0},shown.p.facts,r); // finds the sky and the light and makes the drawing, or takes them from r
     if(drawn&&r.pxStyle!==style){r.pxStyle=style;r.key=null;r.artPx=new Uint8ClampedArray(o);applyDrawing(r.artPx,w,h,0,h,P.art,100)}
-    if(s.cloud&&r.key!==key()){r.key=key();r.skyPx=r.key?[new Uint8ClampedArray(o),new Uint8ClampedArray(r.artPx)]:null;if(r.skyPx)for(const d of r.skyPx)applySky(d,o,w,h,0,h,r.sky,100,r.key.split(' ')[0],style==='paint')}
+    if(s.cloud&&r.key!==key()){r.key=key();r.skyPx=r.key?[new Uint8ClampedArray(o),new Uint8ClampedArray(r.artPx)]:null;if(r.skyPx)for(const d of r.skyPx){applySky(d,o,w,h,0,h,r.sky,100,r.key.split(' ')[0],style==='paint');if(P.lamps)applyLamps(d,w,h,0,0,w,h,P.lamps,100)}}
     tip('');if(s.cloud&&!r.sky)say('이 사진에서는 하늘을 찾지 못해 구름은 그리지 않았어요.');redraw()},50)} // once more: the settings may have changed meanwhile
 function chips(){if(!small)return;[...$('looks').children].forEach((b,i)=>{if(LOOKS[i].g!==group||made[i])return;made[i]=1;const d=new ImageData(new Uint8ClampedArray(small.data),96,96);paint(d.data,bake(i,BASE));b.firstChild.getContext('2d').putImageData(d,0,0)})}
 async function open(i){cur=i;$('out').hidden=true;const p=photos[i],img=await load(p.url);if(cur!==i)return;

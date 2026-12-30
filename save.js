@@ -103,17 +103,18 @@ function replayEffect(x,r,left,top,cols,rows){if(!r.calls.length)return;x.save()
   for(const[c,l,t,w,h]of r.calls)if(t<top+rows&&t+h>top&&l<left+cols&&l+w>left)x.drawImage(c,l-left,t-top,w,h);x.restore()}
 // Works out what is laid over a photo: the colours, the drawing, the sky, the light and the picture that the glow comes from.
 // px: the photo at up to 1200 px (ImageData). keep: what was worked out for this photo before; it is reused and added to.
-function prepare(px,set,facts,keep={}){const{width:w,height:h}=px,style=drawStyle(set.look),P={set,style,T:bake(set.look,set),art:null,sky:null,kind:null,light:null,seed:seedOf(px),small:null};
+function prepare(px,set,facts,keep={}){const{width:w,height:h}=px,style=drawStyle(set.look),P={set,style,T:bake(set.look,set),art:null,sky:null,kind:null,light:null,lamps:null,seed:seedOf(px),small:null};
   if(set.art||set.cloud||set.ray){if(!('sky'in keep))keep.sky=skyModel(px,facts);P.sky=keep.sky}
   if(set.cloud){P.kind=skyKind(set.look,P.sky,set.time);if(!P.sky&&P.kind!=='night')P.kind=null}
   if(set.art){if(keep.artStyle!==style){keep.art=drawing(px,P.sky,style);keep.artStyle=style}P.art=keep.art}
   if(set.ray){if(!('light'in keep))keep.light=lightModel(px,P.sky);P.light=keep.light}
+  if(P.kind==='night'){if(!('lamps'in keep))keep.lamps=lampModel(px,P.sky);P.lamps=keep.lamps}
   if(set.glow){const key=JSON.stringify(set);if(keep.glowKey!==key){const g=new ImageData(new Uint8ClampedArray(px.data),w,h),c=document.createElement('canvas');lay(g.data,w,h,0,0,w,h,P);paint(g.data,P.T);
       c.width=w;c.height=h;c.getContext('2d').putImageData(g,0,0);keep.glow=c;keep.glowKey=key}P.small=keep.glow}
   return P}
-// Lays the drawing, the painted sky, the light and the falling snow over one part of the W x H picture: cols x rows pixels from (left, top).
+// Lays the drawing, the painted sky (at night with lit windows), the light and the falling snow over one part of the W x H picture: cols x rows pixels from (left, top).
 function lay(d,W,H,left,top,cols,rows,P){const was=P.kind&&new Uint8ClampedArray(d); // the sky is told apart by the colours the photo had before
-  if(P.art)applyDrawing(d,W,H,top,rows,P.art,P.set.art,left,cols);if(P.kind)applySky(d,was,W,H,top,rows,P.sky,P.set.cloud,P.kind,P.style==='paint',left,cols);
+  if(P.art)applyDrawing(d,W,H,top,rows,P.art,P.set.art,left,cols);if(P.kind)applySky(d,was,W,H,top,rows,P.sky,P.set.cloud,P.kind,P.style==='paint',left,cols);if(P.lamps)applyLamps(d,W,H,left,top,cols,rows,P.lamps,P.set.cloud);
   if(P.light)applyLight(d,W,H,left,top,cols,rows,P.light,P.set.ray,P.kind||skyKind(P.set.look,P.sky,0));if(P.set.snow)applySnow(d,W,H,left,top,cols,rows,P.set.snow,P.seed)}
 // What glow and grain draw on a W x H picture, to be repeated on each part of it.
 const effectsOf=(P,W,H)=>[P.set.glow&&recordEffect(bloom,P.small,W,H,P.set.glow),P.set.grain&&recordEffect(grain,null,W,H,P.set.grain)].filter(Boolean);
