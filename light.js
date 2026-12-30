@@ -74,12 +74,25 @@ function lampModel(px,sky){const{width:w,height:h,data:d}=px,n=w*h,u=Math.max(w,
   for(const f of found)if(f.lit){count++;for(let y=0;y<f.bh;y++)for(let x=f.lo[y],i=(f.y0+y)*w+x;x<=f.hi[y];x++,i++){const v=f.v*(1.04-.16*y/f.bh)*(.86+.14*paperAt(x/(7*q)+f.x,(f.y0+y)/(7*q)));A[i]=Math.min(1,v);for(let c=0;c<3;c++)C[c][i]=f.c[c]*Math.min(1,v)}} // brighter towards the top, and not quite even: a room, not a sticker
   const layer=new Uint8ClampedArray(n*4),sa=boxMean(A,w,h,R(1)),sc=C.map(c=>boxMean(c,w,h,R(1))),halo=count?boxMean(boxMean(A,w,h,R(8)),w,h,R(8)):A;
   for(let i=0;i<n;i++){const g=Math.min(.5,halo[i]*.9)*(1-sa[i]);layer[i*4]=sc[0][i]+255*g;layer[i*4+1]=sc[1][i]+196*g;layer[i*4+2]=sc[2][i]+120*g;layer[i*4+3]=(sa[i]+g)*255} // soft at the edges, with a warm glow on the wall around
-  return{w,h,layer,count}}
-// Puts the lit windows on a darkened picture; d as in applyLight, amount: 0..100.
-function applyLamps(d,W,H,left,top,cols,rows,m,amount){if(!amount||!m||!m.count)return;const k=amount/100,{w,h,layer:L}=m;
+  // Street lamps: a small solid thing that stands in the sky on a thin pole or arm. A lamp that is seen in front of a house is not found.
+  const posts=[];if(sky){const{w:gw,h:gh,region}=sky,N=gw*gh,t=Math.max(2,Math.round(gw*.011)),lim=Math.min(gh,Math.round((sky.bottom+.02)*gh)),full=mapOf(N,i=>i>=gw*lim||!region[i]?1:0);
+    // what is too narrow for a square of 2t+1 to fit in is thin (poles, arms, wires); the rest is thick (houses, and the heads of lamps)
+    const worn=boxMean(full,gw,gh,t),core=mapOf(N,i=>worn[i]>.999?1:0),grown=boxMean(core,gw,gh,t),thick=mapOf(N,i=>grown[i]>0&&full[i]?1:0),seen=new Uint8Array(N);
+    for(let i=0;i<gw*lim;i++)if(thick[i]&&!seen[i]){const st=[i],all=[];seen[i]=1;let x0=gw,x1=0,y0=gh,y1=0,sx=0,sy=0;
+      while(st.length){const j=st.pop(),x=j%gw,y=j/gw|0;all.push(j);sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;for(const o of[j-gw,j+gw,x?j-1:-1,x<gw-1?j+1:-1])if(o>=0&&o<N&&thick[o]&&!seen[o]){seen[o]=1;st.push(o)}}
+      const a=all.length,bw=x1-x0+1,bh=y1-y0+1;if(y1>=lim-1||!x0||!y0||x1>=gw-1||a<5||a>N*.006||bw>bh*4||bh>bw*4||a<bw*bh*.5)continue; // not the ground, not cut off by the frame, small and compact
+      let arm=0;for(const j of all)for(const o of[j-gw,j+gw,j-1,j+1])if(o>=0&&o<N&&full[o]&&!thick[o])arm++;if(arm>=2)posts.push({x:(sx/a+.5)/gw*w/u,y:(sy/a+.5+bh*.2)/gh*h/u,a})} // it hangs on something thin; the light is a little below the middle of the head
+    posts.sort((p,q)=>q.a-p.a);for(let i=posts.length-1;i>0;i--)if(posts.slice(0,i).some(p=>Math.hypot(p.x-posts[i].x,p.y-posts[i].y)<.14))posts.splice(i,1);posts.length=Math.min(posts.length,5)} // one light to a lamp: an ornament on the same pole is not a second one
+  return{w,h,layer,count,posts}}
+// Puts the lit windows and street lamps on a darkened picture; d as in applyLight, amount: 0..100.
+function applyLamps(d,W,H,left,top,cols,rows,m,amount){if(!amount||!m||!m.count&&!m.posts.length)return;const k=amount/100,{w,h,layer:L}=m,u=Math.max(W,H);
+  if(m.count)
   for(let y=0,i=0;y<rows;y++){const gy=Math.max(0,Math.min(h-1,(top+y+.5)*h/H-.5)),y0=gy|0,y1=Math.min(h-1,y0+1),ty=gy-y0;
     for(let x=0;x<cols;x++,i+=4){const gx=Math.max(0,Math.min(w-1,(left+x+.5)*w/W-.5)),x0=gx|0,x1=Math.min(w-1,x0+1),tx=gx-x0,a=(y0*w+x0)*4,b=(y0*w+x1)*4,c=(y1*w+x0)*4,e=(y1*w+x1)*4,wa=(1-tx)*(1-ty),wb=tx*(1-ty),wc=(1-tx)*ty,we=tx*ty,al=(L[a+3]*wa+L[b+3]*wb+L[c+3]*wc+L[e+3]*we)/255;if(al<.004)continue;
-      for(let j=0;j<3;j++)d[i+j]+=(L[a+j]*wa+L[b+j]*wb+L[c+j]*wc+L[e+j]*we-d[i+j]*al)*k}}}
+      for(let j=0;j<3;j++)d[i+j]+=(L[a+j]*wa+L[b+j]*wb+L[c+j]*wc+L[e+j]*we-d[i+j]*al)*k}}
+  for(const p of m.posts){const X=p.x*u-left,Y=p.y*u-top,R=.04*u,F=R*1.7,th=Math.max(.7,F*.03),x0=Math.max(0,Math.floor(X-F)),x1=Math.min(cols-1,Math.ceil(X+F)),y0=Math.max(0,Math.floor(Y-F)),y1=Math.min(rows-1,Math.ceil(Y+F)); // a bright point, a soft ring of light around it and four thin rays
+    for(let y=y0;y<=y1;y++){const ay=Math.abs(y-Y);for(let x=x0;x<=x1;x++){const ax=Math.abs(x-X),q=(ax*ax+ay*ay)/(R*R),v=Math.min(1,(.5*Math.exp(-q*2.2)+Math.exp(-q*40)+.8*Math.max(ax<F?(1-ax/F)**2*Math.exp(-((ay/th)**2)):0,ay<F?(1-ay/F)**2*Math.exp(-((ax/th)**2)):0))*k);
+        if(v>.004){const i=(y*cols+x)*4;d[i]+=(255-d[i])*v;d[i+1]+=(255-d[i+1])*.93*v;d[i+2]+=(255-d[i+2])*.74*v}}}}}
 
 // ---- Falling snow ----
 // Flakes at three distances: many small sharp ones far away, fewer and softer ones nearer, a few large blurred ones close to the lens.
